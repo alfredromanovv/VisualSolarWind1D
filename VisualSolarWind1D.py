@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-VisualSolarWind1D.py — publication-quality plots for AWSoM1D.
+VisualSolarWind.py — 1D profiles and 2D flux-tube maps for AWSoM1D.
 
 Only NumPy and Matplotlib are required:
     pip install numpy matplotlib
@@ -12,9 +12,11 @@ Reads the program's exact output formats:
   * parameters.txt — dimensionless model parameters;
   * convergence.txt — optional solver convergence log.
 
-Nothing is saved unless CONFIG['save_figures'] = True.
-The script never solves the equations and never smooths/interpolates the
-spatial profiles. Spatial points are the actual cell centers.
+Plots and summary tables have independent export switches in CONFIG.
+Tables use the same numerical data and normalization as the plots.
+The script never solves the equations. 1D profiles use actual cell centres;
+2D maps use constant cell values across the tube. Only the tube outline may
+be reconstructed from the geometry parameters or interpolated from saved areas.
 """
 from __future__ import annotations
 
@@ -35,66 +37,129 @@ from matplotlib.lines import Line2D
 # SETTINGS — CHANGE THESE VALUES
 # ============================================================================
 CONFIG = {
-    # Directory containing results.txt, results_0, results_1, ...
-    # or a direct path to one output file.
-    "base_path": r"C:\Users\potok\source\repos\alfredromanovv\AWSoM1D\run3",
-    # Windows example:
-    # "base_path": r"C:\Users\potok\source\repos\SolarWind\x64\Release",
-
-    # None: discover all snapshots automatically.
-    # "results.txt" or "results_10": read exactly one file.
-    "data_file": "results_490",
-
-    # "auto" selects up to max_curves equally spaced saved times.
-    # "all" selects all snapshots; or use [0, 5, 15, 30].
-    # Requested times are matched to the NEAREST saved snapshot.
-    "snapshot_times": "auto",
+    # ========================================================================
+    # 1. MAIN SWITCH AND INPUT FILES
+    # ========================================================================
+    "mode": "1d",  # "1d", "2d", or "both"
+    "base_path": r"F:\Yandex.Disk\Results\AWSoM1D-cloud\run11",
+    # EXPORT — shared destination for all plots and tables. Relative paths
+    # are resolved against the input directory; use an absolute path if needed.
+    "output_folder": "figures",  # None or "" = directly beside results
+    "save_figures": False,              # save ordinary plots / tube maps
+    "save_tables": False,               # save .tex and table images independently
+    "save_formats": ["pdf",],
+    "table_image_formats": ["png"],    # optionally add "pdf" or "svg"
+    "save_dpi": 400,
+    "show_figures": True,               # display plots and table windows
+    "data_file": "results.txt",  # None = discover all outputs; or "results.txt"
+    "snapshot_times": "auto",  # "auto", "all", or [0, 5, 15, 30]
     "max_curves": 4,
 
-    # Which figures to display:
-    "show_initial_profiles": True,  # Overlay initial_conditions.txt on spatial profiles.
+    # SUMMARY TABLES (independent of 1D / 2D mode)
+    "make_summary_tables": True,
+    "table_time": "last",  # "first", "last", "selected", "all", 40, [0, 20, 40]
+    "table_units": "both",  # "dimensionless", "physical", or "both"
+    "table_fields": ["rho", "u", "p", "T", "vA", "cs", "mach_s", "mach_a",
+                     "w_plus", "w_minus", "wave_ratio", "P_A", "Q_diss",
+                     "magnetic_field", "area", "expansion", "mass_flux",
+                     "energy", "energy_thermal", "energy_kinetic"],
+    "table_significant_digits": 5,
+    "table_max_crossings": 6,  # maximum number of Mach=1 locations listed per type
+    "table_font_size": 10,
+
+
+    # ========================================================================
+    # 2. TWO-DIMENSIONAL FLUX-TUBE MAPS (mode = "2d" or "both")
+    # ========================================================================
+    # Field names: rho, u, T, p, momentum, energy, w_plus, w_minus, w_sum,
+    # wave_ratio, P_A, p_total, vA, cs, c_hll, mach_s, mach_a, entropy,
+    # mass_flux, Q_diss, gamma_plus, gamma_minus, energy_thermal,
+    # energy_kinetic, u_plus_va, u_minus_va, area, magnetic_field, expansion.
+    "tube_fields": ["rho", "u", "T", "Q_diss"],
+    "tube_time": "last",  # "first", "last", "selected", "all", 40, or [0, 20, 40]
+    "tube_include_initial": False,  # additional map of initial_conditions.txt
+    "tube_layout": "dashboard",  # "dashboard" or "separate"
+    "tube_columns": 2,
+    "tube_x_coordinate": "r",  # "r" or "height"
+    "tube_x_scale": "linear",  # "linear", "log", or "symlog" (includes h=0)
+    "tube_x_limits": None,  # model units, e.g. (1, 5) for r or (0, 4) for height
+    "tube_symlog_linthresh": 0.001,  # model units; used only for symlog
+    "tube_geometry": "auto",  # "auto" = parameters checked vs saved area;
+                              # "file" = reconstruct only from saved area;
+                              # "parameters" = require agreement or raise an error
+    "tube_geometry_rtol": 1e-3,
+    "tube_cmap": "cividis",  # e.g. "plasma", "inferno", "turbo", "cividis"
+    "tube_cmap_overrides": {},  # consistent sequential scale; override per field if desired
+    "tube_color_scale_overrides": {},  # e.g. {"T": "log", "rho": "linear"}
+    "tube_color_limits": {},  # DISPLAY units, e.g. {"T": (1, 50)}
+    "tube_common_color_scale": True,  # same limits for same field at different times
+    "tube_show_outline": True,
+    "tube_show_cells": False,  # draw actual finite-volume cell boundaries
+    "tube_show_centerline": False,
+    "tube_show_grid": True,  # draw a visible coordinate grid over tube maps
+    "tube_grid_minor": False,  # usually major grid only is cleaner on colour maps
+    "tube_grid_color": "#355c7d",
+    "tube_grid_alpha": 0.28,
+    "tube_rasterized": True,  # rasterize colour cells in exported PDF/SVG
+    "tube_panel_size": (6.0, 3.35),  # inches per panel
+
+    # ========================================================================
+    # 3. ONE-DIMENSIONAL PLOTS (mode = "1d" or "both")
+    # ========================================================================
+    "show_initial_profiles": True,
     "make_dashboard": True,
-    "dashboard_fields": ["rho", "u", "T", "p", "vA", "mach_s"],
-
-    "make_turbulence_dashboard": True,
+    "dashboard_fields": ["rho", "u", "T", "p","vA", "mach_s"],
+    "make_turbulence_dashboard": False,
     "turbulence_fields": ["w_plus", "w_minus", "wave_ratio", "Q_diss"],
-
-    # Separate large single-field figures, one for EACH listed field.
-    "separate_fields": [],  # e.g. ["T", "Q_diss", "mach_a"]
-
-    # A single profile with several compatible quantities, at ONE time.
+    "separate_fields": [],
     "make_speed_comparison": True,
     "speed_fields": ["u", "vA", "cs"],
-    "speed_time": "last",  # "first", "last" or numeric time
-
-    # Optional time-distance diagrams (spatial model remains strictly 1D).
-    "evolution_fields": [],  # e.g. ["T", "rho", "Q_diss"]
-    "make_convergence_plot": True,
-
-    # Display units only. Snapshot selection and x_limits always use model units.
-    "dimensional": True,  # True for dimensional plots, False for dimensionless plots.
-    "rho_ph_kg_m3": 3.0e-4,  # Reference photospheric density from section 6 of the model PDF.
-    "mean_molecular_weight": 0.6,  # Used with the run's THETA to recover T_ph.
-
-    # Coordinates: "r" means r/R_sun, "height" means (r-R_sun)/R_sun.
-    # height + log shows both the photosphere and outer region particularly well.
-    "x_coordinate": "height",
+    "speed_time": "last",  # "first", "last", or numeric time
+    "x_coordinate": "height",  # "r" or "height"
     "x_scale": "log",  # "linear" or "log"
-    "x_limits": None,  # in the chosen coordinates, e.g. (1e-3, 30)
-    "y_scale_overrides": {},  # e.g. {"rho": "linear", "wave_ratio": "linear"}
-
-    # Publication styling.
-    "style": "paper",  # "paper" (warm white) or "classic" (pure white)
-    "show_grid": True,
-    "line_width": 2.20,
-    "show_figures": True,
+    "x_limits": None,
+    "y_scale_overrides": {},
     "annotate_mach_one": True,
 
-    # NEVER save by default. Enable explicitly for PNG + vector PDF.
-    "save_figures": False,
-    "save_formats": ["pdf", "png"],
-    "output_folder": "paper_figures",
-    "save_dpi": 400,
+    # ========================================================================
+    # 4. ADDITIONAL DIAGNOSTICS (independent of mode)
+    # ========================================================================
+    "evolution_fields": [],  # space-time diagrams, require multiple saved times
+    "make_convergence_plot": False,
+    # Keep the dissipation stencil from the original visualizer by default.
+    # "area_sqrt" uses D / sqrt(A) (only if this matches your C++ solver).
+    "dissipation_model": "original_stencil",  # or "area_sqrt"
+
+    # ========================================================================
+    # 5. UNITS AND NORMALIZATION (both modes)
+    # ========================================================================
+    "dimensional": True,
+    "rho_ph_kg_m3": 3.0e-4,  # set to the density scale of YOUR run
+    "mean_molecular_weight": 0.6,
+    # None = report mass flow per base cross-section (kg/m²/s).
+    # Set actual A(r_in) in m² to report mass flow in kg/s.
+    "base_area_m2": None,
+
+    # ========================================================================
+    # 6. PLOT STYLE (both modes)
+    # ========================================================================
+    "style": "paper",  # "paper" (monochrome) or "color" (muted scientific palette); "classic" alias
+    "show_grid": True,   # coordinate grid for ordinary plots
+    "grid_minor": False,   # major grid only by default: cleaner and less busy
+    "grid_color_major": "#8aa6b8",
+    "grid_color_minor": "#d7e3ea",
+    "grid_alpha_major": 0.85,
+    "grid_alpha_minor": 0.65,
+    "line_width": 1.65,
+    "font_size": 10.5,
+    "panel_size": (4.65, 3.15),  # inches per 1D panel
+    "single_figure_size": (6.2, 4.1),
+    "show_plot_titles": True,  # descriptive panel titles
+    "show_figure_header": True,  # overall title + short run metadata
+    "show_figure_notes": False,  # optional methodological footer (normally in article caption)
+    "show_panel_letters": True,
+    "monochrome_maps": False,  # True: grayscale color maps, with colorbars retained
+    "evolution_cmap": "cividis",
 }
 
 
@@ -138,41 +203,47 @@ class FieldSpec:
 
 
 FIELDS = {
-    "rho": FieldSpec("Mass density", r"Density  $\rho$", "log", "density"),
-    "u": FieldSpec("Radial flow velocity", r"Flow velocity  $u$", quantity="velocity"),
-    "p": FieldSpec("Gas pressure", r"Pressure  $p$", "log", "pressure"),
-    "T": FieldSpec("Gas temperature", r"Temperature  $T$", quantity="temperature"),
-    "momentum": FieldSpec("Momentum density", r"Momentum density  $\rho u$", "log", "momentum"),
-    "energy": FieldSpec("Total energy density", r"Total energy  $E$", "log", "energy_density"),
-    "w_plus": FieldSpec("Outward Alfvénic energy", r"Wave energy  $w_+$", "log", "energy_density"),
-    "w_minus": FieldSpec("Inward Alfvénic energy", r"Wave energy  $w_-$", "log", "energy_density"),
+    "rho": FieldSpec("Mass density", r"$\rho$", "log", "density"),
+    "u": FieldSpec("Radial flow velocity", r"$u$", quantity="velocity"),
+    "p": FieldSpec("Gas pressure", r"$p$", "log", "pressure"),
+    "T": FieldSpec("Gas temperature", r"$T$", quantity="temperature"),
+    "momentum": FieldSpec("Momentum density", r"$\rho u$", "log", "momentum"),
+    "energy": FieldSpec("Total energy density", r"$E$", "log", "energy_density"),
+    "w_plus": FieldSpec("Outward Alfvénic energy", r"$w_+$", "log", "energy_density"),
+    "w_minus": FieldSpec("Inward Alfvénic energy", r"$w_-$", "log", "energy_density"),
     "w_sum": FieldSpec("Total wave energy", r"$w_+ + w_-$", "log", "energy_density"),
     "wave_ratio": FieldSpec("Counter-propagating waves", r"$w_- / w_+$", "log"),
     "P_A": FieldSpec("Wave pressure", r"$P_A=(w_++w_-)/2$", "log", "pressure"),
     "p_total": FieldSpec("Thermal + wave pressure", r"$p+P_A$", "log", "pressure"),
-    "vA": FieldSpec("Alfvén velocity", r"Alfvén speed  $V_A$", quantity="velocity"),
-    "cs": FieldSpec("Sound speed", r"Sound speed  $c_s$", quantity="velocity"),
-    "c_hll": FieldSpec("HLL speed bound", r"Local signal-speed bound  $c_{\rm HLL}$", quantity="velocity"),
-    "mach_s": FieldSpec("Sonic Mach number", r"Sonic Mach number  $u/c_s$"),
-    "mach_a": FieldSpec("Alfvénic Mach number", r"Alfvénic Mach number  $u/V_A$"),
+    "vA": FieldSpec("Alfvén velocity", r"$V_A$", quantity="velocity"),
+    "cs": FieldSpec("Sound speed", r"$c_s$", quantity="velocity"),
+    "c_hll": FieldSpec("HLL speed bound", r"$c_{\rm HLL}$", quantity="velocity"),
+    "mach_s": FieldSpec("Sonic Mach number", r"$M_s=|u|/c_s$"),
+    "mach_a": FieldSpec("Alfvénic Mach number", r"$M_A=|u|/V_A$"),
     "entropy": FieldSpec("Entropy proxy", r"$p/\rho^\gamma$", "log", "entropy"),
-    "mass_flux": FieldSpec("Mass-flow invariant", r"$r^2\rho u$", quantity="mass_flow"),
-    "Q_diss": FieldSpec("Turbulent dissipation", r"Wave-energy sink  $Q_{\rm diss}$", "log", "heating"),
+    "mass_flux": FieldSpec("Mass-flow invariant", r"$A\rho u$", quantity="mass_flow"),
+    "Q_diss": FieldSpec("Turbulent dissipation", r"$Q_{\rm diss}$", "log", "heating"),
     "gamma_plus": FieldSpec("Outward-wave damping rate", r"$\Gamma_+$", "log", "frequency"),
     "gamma_minus": FieldSpec("Inward-wave damping rate", r"$\Gamma_-$", "log", "frequency"),
     "energy_thermal": FieldSpec("Thermal energy", r"$p/(\gamma-1)$", "log", "energy_density"),
     "energy_kinetic": FieldSpec("Kinetic energy", r"$\rho u^2/2$", "log", "energy_density"),
     "u_plus_va": FieldSpec("Outward transport velocity", r"$u+V_A$", quantity="velocity"),
     "u_minus_va": FieldSpec("Inward transport velocity", r"$u-V_A$", quantity="velocity"),
+    "area": FieldSpec("Tube cross-section", r"$A/A_0$", "log", "area"),
+    "magnetic_field": FieldSpec("Background magnetic field", r"$|B_r|$", "log", "magnetic"),
+    "expansion": FieldSpec("Superradial expansion factor", r"$A/(r/r_{\rm in})^2$"),
 }
 
 # Accessible colourblind-conscious palette, time-ordered (early to late).
-TIME_COLORS = ["#9BA9BC", "#4685AA", "#D28A4B", "#A93650"]
-FIELD_COLORS = ["#255D83", "#D08C49", "#A93650", "#377D77", "#8068A5", "#6A7581"]
-INK = "#223344"
-MUTED = "#667787"
-SUBTLE = "#BBC5CD"
-INITIAL_COLOR = "#53606B"
+TIME_COLORS = ["#0072B2", "#D55E00", "#009E73", "#7A5195"]
+FIELD_COLORS = ["#0072B2", "#D55E00", "#009E73", "#7A5195", "#6F4E37", "#333333"]
+INK = "#111111"
+MUTED = "#444444"
+SUBTLE = "#BBBBBB"
+INITIAL_COLOR = "#777777"
+INITIAL_STYLE = (0, (1.0, 2.0))
+LINE_STYLES = ["-", (0, (6, 2.5)), (0, (6, 2, 1, 2)), (0, (3, 2)), (0, (8, 2, 2, 2, 2, 2))]
+LINE_MARKERS = [None, "o", "s", "^", "D", "v", "P", "x", "+"]
 INITIAL_LABEL = "Initial profile"
 
 
@@ -181,17 +252,20 @@ def read_parameters(directory: Path) -> dict:
     path = directory / "parameters.txt"
     if not path.exists():
         warnings.warn("parameters.txt not found: using original include.h defaults (GAMMA, THETA, B, D).")
-        return defaults
+        return dict(defaults, _defaulted_keys=set(defaults))
     pars = defaults.copy()
+    missing = set(defaults)
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         line = line.partition("#")[0].strip()
         if "=" not in line:
             continue
         key, val = [item.strip() for item in line.split("=", 1)]
+        missing.discard(key)
         try:
             pars[key] = float(val)
         except ValueError:
             pars[key] = val
+    pars["_defaulted_keys"] = missing
     return pars
 
 
@@ -206,6 +280,13 @@ def verify_columns(arr: np.ndarray, filename: str) -> dict[str, np.ndarray]:
         raise ValueError(f"{filename}: nonmonotone grid or nonpositive density/pressure.")
     if (cols["w_plus"] < 0).any() or (cols["w_minus"] < 0).any():
         raise ValueError(f"{filename}: negative wave energy.")
+    if (cols["area"] <= 0).any() or (cols["volume"] <= 0).any():
+        raise ValueError(f"{filename}: nonpositive area/volume.")
+    left, right = cols["r_left"], cols["r_right"]
+    if np.any(right <= left) or np.any(r <= left) or np.any(r >= right):
+        raise ValueError(f"{filename}: invalid radial cell boundaries.")
+    if not np.allclose(left[1:], right[:-1], rtol=1e-10, atol=1e-12):
+        raise ValueError(f"{filename}: cell boundaries are not contiguous.")
     return cols
 
 
@@ -239,7 +320,7 @@ def read_text(path: Path) -> Snapshot:
     matrix = np.loadtxt(path, comments="#", ndmin=2)
     return Snapshot(
         header.get("dimensionless_time", math.nan),
-        int(header.get("step", 0)),
+        int(header.get("step", -1)),
         header.get("eta_diss", math.nan),
         verify_columns(matrix, path.name), path.name,
     )
@@ -273,7 +354,14 @@ def collect_snapshots(base: Path, file_name: str | None) -> tuple[Path, list[Sna
             found.append(read_binary(path))
         elif path.suffix.lower() == ".txt":
             if path.name == "results.txt" or file_name is not None or base.is_file():
-                found.append(read_text(path))
+                snap = read_text(path)
+                # Only the final text profile may use final run metadata.
+                if path.name == "results.txt" and (directory / "parameters.txt").is_file():
+                    final_pars = read_parameters(directory)
+                    t, step = snapshot_metadata(snap, final_pars)
+                    snap.time = t
+                    snap.step = int(step) if step is not None else -1
+                found.append(snap)
         elif file_name is not None or base.is_file():
             raise ValueError(f"Unknown output format: {path}")
 
@@ -298,7 +386,7 @@ def collect_snapshots(base: Path, file_name: str | None) -> tuple[Path, list[Sna
 def check_common_grid(snapshots: list[Snapshot]) -> None:
     baseline = snapshots[0]
     for s in snapshots[1:]:
-        for name in ("r", "r_left", "r_right"):
+        for name in ("r", "r_left", "r_right", "area", "volume"):
             if s[name].shape != baseline[name].shape or not np.allclose(
                 s[name], baseline[name], rtol=1e-11, atol=1e-13
             ):
@@ -345,7 +433,8 @@ def field_values(s: Snapshot, field: str, pars: dict) -> np.ndarray:
     rho, u, p = c["rho"], c["u"], c["p"]
     wp, wm, r = c["w_plus"], c["w_minus"], c["r"]
     g, b, d = (float(pars[k]) for k in ("GAMMA", "B", "D"))
-    va = b / (r * r * np.sqrt(rho))  # exactly the solver's VA definition
+    area = c["area"]
+    va = abs(b) / (area * np.sqrt(rho))  # magnetic flux conservation: B_r = B/A
     cs = np.sqrt(g * p / rho)
     waves = wp + wm
     if field == "w_sum": return waves
@@ -358,15 +447,24 @@ def field_values(s: Snapshot, field: str, pars: dict) -> np.ndarray:
     if field == "mach_s": return np.abs(u) / cs
     if field == "mach_a": return np.abs(u) / va
     if field == "entropy": return p / np.power(rho, g)
-    if field == "mass_flux": return r * r * rho * u
+    if field == "mass_flux": return area * rho * u
+    if field == "magnetic_field": return abs(b) / area
+    if field == "expansion": return area / (r / c["r_left"][0])**2
     if field == "energy_thermal": return p / (g - 1.0)
     if field == "energy_kinetic": return 0.5 * rho * u * u
     if field == "u_plus_va": return u + va
     if field == "u_minus_va": return u - va
     if field in {"gamma_plus", "gamma_minus", "Q_diss"}:
-        # Directly from solver.cpp: diss = D * r * width / volume.
-        # Reflection exchanges w+ <-> w- but does NOT directly heat the gas.
-        diss = d * r * c["width"] / c["volume"]
+        # The original visualizer used this finite-volume stencil. The actual
+        # C++ source is not available here: choose area_sqrt only if appropriate.
+        # Reflection exchanges w+ <-> w- but does not directly heat the gas.
+        model = pars.get("_dissipation_model", "original_stencil")
+        if model == "original_stencil":
+            diss = d * r * c["width"] / c["volume"]
+        elif model == "area_sqrt":
+            diss = d / np.sqrt(area)
+        else:
+            raise ValueError(f"Unknown dissipation_model: {model}")
         gp = diss * np.sqrt(wm / rho)
         gm = diss * np.sqrt(wp / rho)
         if field == "gamma_plus": return gp
@@ -379,39 +477,61 @@ def field_values(s: Snapshot, field: str, pars: dict) -> np.ndarray:
 # VISUAL STYLE
 # ============================================================================
 def setup_style(style: str) -> None:
-    background = "#FCFBF8" if style == "paper" else "#FFFFFF"
+    if style not in {"paper", "color", "classic"}:
+        raise ValueError("style must be paper, color or classic")
+    size = float(CONFIG["font_size"])
     plt.rcParams.update({
-        "font.family": "serif", "font.serif": ["STIX Two Text", "STIXGeneral", "DejaVu Serif"],
-        "mathtext.fontset": "stix", "font.size": 10.5,
-        "figure.facecolor": background, "axes.facecolor": background,
-        "savefig.facecolor": background, "axes.labelcolor": INK,
-        "text.color": INK, "xtick.color": MUTED, "ytick.color": MUTED,
-        "axes.edgecolor": "#909CA5", "axes.linewidth": 0.8,
-        "axes.titlesize": 11, "axes.labelsize": 10,
-        "xtick.labelsize": 9, "ytick.labelsize": 9,
+        "font.family": "serif", "font.serif": ["STIXGeneral", "DejaVu Serif"],
+        "mathtext.fontset": "stix", "font.size": size,
+        "figure.facecolor": "white", "axes.facecolor": "white",
+        "savefig.facecolor": "white", "axes.labelcolor": INK,
+        "text.color": INK, "xtick.color": INK, "ytick.color": INK,
+        "axes.edgecolor": INK, "axes.linewidth": .85,
+        "axes.titlesize": size, "axes.labelsize": size,
+        "xtick.labelsize": size-1, "ytick.labelsize": size-1,
         "xtick.direction": "in", "ytick.direction": "in",
-        "xtick.major.size": 5, "ytick.major.size": 5,
-        "xtick.minor.size": 2.7, "ytick.minor.size": 2.7,
-        "xtick.major.width": 0.8, "ytick.major.width": 0.8,
-        "axes.unicode_minus": False,
-        "figure.dpi": 125,
-        "pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none",
-        "legend.frameon": False, "legend.fontsize": 9,
-        "savefig.bbox": "tight", "savefig.pad_inches": 0.18,
+        "xtick.top": True, "ytick.right": True,
+        "xtick.major.size": 4.5, "ytick.major.size": 4.5,
+        "xtick.minor.size": 2.5, "ytick.minor.size": 2.5,
+        "xtick.major.width": .8, "ytick.major.width": .8,
+        "xtick.minor.width": .6, "ytick.minor.width": .6,
+        "axes.unicode_minus": True, "axes.formatter.use_mathtext": True,
+        "axes.formatter.limits": (-3, 4),
+        "figure.dpi": 125, "pdf.fonttype": 42, "ps.fonttype": 42,
+        "svg.fonttype": "none", "legend.frameon": False,
+        "legend.fontsize": size-1, "legend.handlelength": 3.2,
+        "savefig.bbox": "tight", "savefig.pad_inches": .08,
     })
 
 
 def snapshot_colors(n: int) -> list[str]:
-    if n == 1:
-        return ["#235F83"]
-    if n == 2:
-        return ["#347AA6", "#AB3E56"]
-    if n == 3:
-        return ["#94ACBF", "#D28A4B", "#A93650"]
-    if n == 4:
-        return TIME_COLORS
-    cmap = plt.get_cmap("cividis")
-    return [mcolors.to_hex(cmap(x)) for x in np.linspace(.13, .92, n)]
+    if CONFIG["style"] != "color":
+        return ["black"] * n
+    if n <= len(TIME_COLORS):
+        return TIME_COLORS[:n]
+    return [mcolors.to_hex(plt.get_cmap("cividis")(x)) for x in np.linspace(.10, .80, n)]
+
+
+def curve_style(index: int, n: int, cfg: dict, *, initial=False) -> dict:
+    if initial:
+        return dict(color=INITIAL_COLOR, linestyle=INITIAL_STYLE, linewidth=max(1., cfg["line_width"]*.85))
+    marker = LINE_MARKERS[index % len(LINE_MARKERS)] if n > len(LINE_STYLES) else None
+    return dict(linestyle=LINE_STYLES[index % len(LINE_STYLES)], marker=marker,
+                markevery=.13, markersize=3.0, markerfacecolor="white",
+                linewidth=cfg["line_width"])
+
+
+def panel_title(ax, title: str, index: int | None = None, cfg: dict | None = None):
+    cfg = CONFIG if cfg is None else cfg
+    label = f"({chr(97+index)})" if index is not None and index < 26 else (f"({index+1})" if index is not None else "")
+    if not cfg["show_panel_letters"]:
+        label = ""
+    text = "  ".join(part for part in (label, title if cfg["show_plot_titles"] else "") if part)
+    ax.set_title(text, loc="left", pad=7, fontweight="normal")
+
+
+def map_cmap(name: str, cfg: dict) -> str:
+    return "Greys" if cfg["monochrome_maps"] else name
 
 
 def field_units(field: str, pars: dict, cfg: dict) -> tuple[float, str]:
@@ -423,7 +543,10 @@ def field_units(field: str, pars: dict, cfg: dict) -> tuple[float, str]:
     pressure = density * U_STAR_M_S**2
     temperature = (float(pars["THETA"]) * float(cfg["mean_molecular_weight"])
                    * ATOMIC_MASS_KG * U_STAR_M_S**2 / BOLTZMANN_J_K)
+    base_area = cfg["base_area_m2"]
     units = {
+        "area": (1.0, "dimensionless") if base_area is None else (float(base_area), r"m$^2$"),
+        "magnetic": (math.sqrt(4e-7 * math.pi * density) * U_STAR_M_S * 1e4, "G"),
         "density": (density, r"kg/m$^3$"),
         "velocity": (U_STAR_M_S / 1000, "km/s"),
         "pressure": (pressure, "Pa"),
@@ -432,11 +555,16 @@ def field_units(field: str, pars: dict, cfg: dict) -> tuple[float, str]:
         "energy_density": (pressure, r"J/m$^3$"),
         "entropy": (pressure / density**float(pars["GAMMA"]),
                     r"Pa (kg/m$^3$)$^{-\gamma}$"),
-        "mass_flow": (R_STAR_M**2 * density * U_STAR_M_S, "kg/s"),
+        "mass_flow": ((density * U_STAR_M_S, r"kg/(m$^2$ s), per base area")
+                      if base_area is None else (float(base_area) * density * U_STAR_M_S, "kg/s")),
         "heating": (pressure / T_STAR_S, r"W/m$^3$"),
         "frequency": (1 / T_STAR_S, r"s$^{-1}$"),
     }
     factor, unit = units[spec.quantity]
+    if field == "area" and base_area is not None:
+        return factor, r"$A$ [m$^2$]"
+    if field == "mass_flux" and base_area is None:
+        return factor, r"$\dot m/A_0$ [kg/(m$^2$ s)]"
     return factor, f"{spec.ylabel} [{unit}]"
 
 
@@ -456,17 +584,17 @@ def x_axis(s: Snapshot, cfg: dict) -> tuple[np.ndarray, str]:
     coordinate = cfg["x_coordinate"]
     if coordinate == "height":
         x = s["r"] - 1.0
-        label = r"Height above the photosphere  $(r-R_\odot)/R_\odot$"
+        label = r"$(r-R_\odot)/R_\odot$"
     elif coordinate == "r":
         x = s["r"]
-        label = r"Radial distance  $r/R_\odot$"
+        label = r"$r/R_\odot$"
     else:
         raise ValueError("x_coordinate must be 'r' or 'height'.")
     if cfg["x_scale"] == "log" and np.any(x <= 0):
         raise ValueError("Logarithmic x-axis needs positive cell-center coordinates.")
     if cfg["dimensional"]:
-        label = (r"Height above the photosphere  $r-R_\odot$ [km]" if coordinate == "height"
-                 else r"Radial distance  $r$ [km]")
+        label = (r"$r-R_\odot$ [km]" if coordinate == "height"
+                 else r"$r$ [km]")
     return x * distance_factor(cfg), label
 
 
@@ -475,7 +603,7 @@ def prettify_axes(ax, cfg: dict, *, yscale="linear", xlabel=None):
     if yscale == "log":
         ax.set_yscale("log")
         ax.yaxis.set_major_locator(ticker.LogLocator(base=10, numticks=7))
-        ax.yaxis.set_minor_locator(ticker.LogLocator(base=10, subs=(2, 5), numticks=40))
+        ax.yaxis.set_minor_locator(ticker.LogLocator(base=10, subs=np.arange(2, 10) * 0.1, numticks=70))
         ax.yaxis.set_minor_formatter(ticker.NullFormatter())
     else:
         ax.yaxis.set_major_locator(ticker.MaxNLocator(nbins=5, min_n_ticks=3))
@@ -485,17 +613,24 @@ def prettify_axes(ax, cfg: dict, *, yscale="linear", xlabel=None):
         ax.xaxis.set_minor_locator(ticker.AutoMinorLocator(2))
     else:
         ax.xaxis.set_major_locator(ticker.LogLocator(base=10, numticks=8))
-        ax.xaxis.set_minor_locator(ticker.LogLocator(base=10, subs=(2, 5), numticks=80))
+        ax.xaxis.set_minor_locator(ticker.LogLocator(base=10, subs=np.arange(2, 10) * 0.1, numticks=80))
         ax.xaxis.set_minor_formatter(ticker.NullFormatter())
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color("#A9B3BB")
-    ax.spines["bottom"].set_color("#A9B3BB")
-    ax.tick_params(which="both", top=False, right=False, pad=5)
+    for spine in ax.spines.values():
+        spine.set_visible(True)
+        spine.set_color(INK)
+        spine.set_linewidth(.85)
+    ax.tick_params(which="both", top=True, right=True, pad=4)
     ax.set_axisbelow(True)
     if cfg["show_grid"]:
-        ax.grid(which="major", color="#98A8B7", linewidth=.63, alpha=.25)
-        ax.grid(which="minor", color="#98A8B7", linewidth=.35, alpha=.075)
+        ax.grid(True, which="major", color=cfg.get("grid_color_major", "#8aa6b8"),
+                linewidth=.65, alpha=float(cfg.get("grid_alpha_major", 0.85)), linestyle='--')
+        if cfg.get("grid_minor", False):
+            ax.grid(True, which="minor", color=cfg.get("grid_color_minor", "#d7e3ea"),
+                    linewidth=.40, alpha=float(cfg.get("grid_alpha_minor", 0.65)), linestyle=':')
+        else:
+            ax.grid(False, which="minor")
+    else:
+        ax.grid(False)
     if cfg["x_limits"] is not None:
         ax.set_xlim(*(limit * distance_factor(cfg) if limit is not None else None
                       for limit in cfg["x_limits"]))
@@ -504,26 +639,28 @@ def prettify_axes(ax, cfg: dict, *, yscale="linear", xlabel=None):
 
 
 def add_header(fig, headline: str, description: str, pars: dict, *, top=0.975):
-    fig.text(.085, top, "SOLAR WIND  /  RADIAL FLUX TUBE", color="#B16A4D",
-             fontsize=8.3, weight="bold", va="top", family="sans-serif")
-    fig.text(.085, top - .035, headline, color=INK, fontsize=19.0, weight="bold", va="top")
-    fig.text(.085, top - .099, description, color=MUTED, fontsize=9.0, va="top")
-    fig.add_artist(Line2D([.085, .963], [top - .132, top - .132],
-                          transform=fig.transFigure, lw=.85, color="#C7CFD5"))
+    if CONFIG["show_figure_header"]:
+        fig.suptitle(headline + "\n" + description, fontsize=CONFIG["font_size"]+1,
+                     fontweight="normal", y=top)
 
 
 def time_label(s: Snapshot, cfg: dict) -> str:
     if not np.isfinite(s.time):
-        return "Final state"
+        return "Final state" if s.filename == "results.txt" else s.filename
     unit = " h" if cfg["dimensional"] else ""
     return rf"$t = {s.time * time_factor(cfg):.4g}$" + unit
 
 
 def description(pars: dict, snapshots: list[Snapshot], cfg: dict) -> str:
     num = len(snapshots[0]["r"])
-    solver = str(pars.get("RIEMANN_SOLVER", "HLL"))
+    solver = str(pars.get("RIEMANN_SOLVER", "solver not recorded"))
     mode = "dimensional" if cfg["dimensional"] else "dimensionless"
-    return f"{solver}  |  SSP-RK2  |  {num} cells  |  A(r) = r²  |  {mode} quantities"
+    integrator = pars.get("TIME_INTEGRATOR", "integrator not recorded")
+    s = snapshots[0]
+    r_in = s["r_left"][0]
+    radial = np.allclose(s["area"], (s["r"] / r_in)**2, rtol=1e-3, atol=1e-10)
+    geometry = "Radial" if radial else "Variable-area tube"
+    return f"{solver}; {integrator}; $N={num}$; {geometry.lower()}; {mode}"
 
 
 def scale_for(field: str, cfg: dict) -> str:
@@ -540,7 +677,7 @@ def draw_curves(ax, snaps: list[Snapshot], field: str, pars: dict,
     x_label = x_axis(snaps[0], cfg)[1]
     factor, ylabel = field_units(field, pars, cfg)
     ax.set_ylabel(ylabel, labelpad=7)
-    ax.set_title(spec.title, loc="left", pad=13, color=INK, weight="bold", fontsize=11)
+    panel_title(ax, spec.title, cfg=cfg)
     all_y = []
     profiles = list(zip(snaps, colors))
     if initial is not None:
@@ -552,35 +689,33 @@ def draw_curves(ax, snaps: list[Snapshot], field: str, pars: dict,
         if yscale == "log":
             y = np.where(y > 0, y, np.nan)
         all_y.extend(y[np.isfinite(y)].tolist())
-        ax.plot(x, y * factor, color=color, linestyle="--" if is_initial else "-",
-                linewidth=cfg["line_width"] + (.24 if idx == len(snaps) - 1 else 0),
-                alpha=1.0 if idx == len(snaps) - 1 else .91,
-                solid_capstyle="round", solid_joinstyle="round",
-                zorder=5 + idx, label=INITIAL_LABEL if is_initial else time_label(s, cfg))
+        style = curve_style(len(snaps)-1-idx, len(snaps), cfg, initial=is_initial)
+        style.setdefault("color", color)
+        ax.plot(x, y * factor, **style, zorder=3 if is_initial else 5+idx,
+                label=INITIAL_LABEL if is_initial else time_label(s, cfg))
     if all_y and np.allclose(min(all_y), max(all_y), rtol=1e-12, atol=1e-14):
         ax.margins(y=.16)
     if cfg["annotate_mach_one"] and field in {"mach_s", "mach_a"}:
-        ax.axhline(1.0, color="#A85A53", linewidth=.95, linestyle=(0, (4, 3)), alpha=.77)
-        ax.annotate("unity", xy=(.985, 1.0), xycoords=("axes fraction", "data"),
-                    ha="right", va="bottom", fontsize=8, color="#A85A53", xytext=(0, 3),
+        ax.axhline(1.0, color="#888888", linewidth=.75, linestyle=(0, (2, 2)))
+        ax.annotate(r"$M=1$", xy=(.985, 1.0), xycoords=("axes fraction", "data"),
+                    ha="right", va="bottom", fontsize=8, color="#555555", xytext=(0, 3),
                     textcoords="offset points")
     prettify_axes(ax, cfg, yscale=yscale, xlabel=x_label if xlabel else None)
 
 
 def figure_footer(fig, text: str, y=.023):
-    fig.text(.085, y, text, color="#85939E", fontsize=8.0, va="bottom")
+    if CONFIG["show_figure_notes"]:
+        fig.text(.5, y, text, color=MUTED, fontsize=8, va="bottom", ha="center")
 
 
-def snapshot_legend(fig, snaps: list[Snapshot], colors: list[str], cfg: dict, y=.085, *,
-                    initial: Snapshot | None = None):
-    handles = [Line2D([], [], color=c, lw=2.5, solid_capstyle="round") for c in colors]
+def snapshot_legend(fig, snaps: list[Snapshot], colors: list[str], cfg: dict, y=.02, *, initial: Snapshot | None = None):
+    handles = [Line2D([], [], color=c, **curve_style(len(snaps)-1-i, len(snaps), cfg)) for i,c in enumerate(colors)]
     labels = [time_label(s, cfg) for s in snaps]
     if initial is not None:
-        handles.append(Line2D([], [], color=INITIAL_COLOR, lw=2.5, linestyle="--"))
+        handles.append(Line2D([], [], **curve_style(0, 1, cfg, initial=True)))
         labels.append(INITIAL_LABEL)
-    fig.legend(handles, labels, loc="lower center",
-               bbox_to_anchor=(.51, y), ncol=min(len(labels), 6),
-               columnspacing=2.4, handlelength=2.8, handletextpad=.7)
+    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(.5, y),
+               ncol=min(len(labels), 4), columnspacing=1.6, handletextpad=.6)
 
 
 def draw_dashboard(fields: list[str], snaps: list[Snapshot], pars: dict,
@@ -588,65 +723,81 @@ def draw_dashboard(fields: list[str], snaps: list[Snapshot], pars: dict,
     if not fields:
         return None
     ncol = 2 if len(fields) > 1 else 1
-    nrow = math.ceil(len(fields) / ncol)
-    width = 12.1 if ncol == 2 else 7.8
-    height = 2.95 * nrow + 2.65
-    fig = plt.figure(figsize=(width, height))
-    grid = fig.add_gridspec(nrow, ncol, left=.085, right=.962,
-                           top=.791, bottom=.193, wspace=.29, hspace=.60)
+    nrow = math.ceil(len(fields)/ncol)
+    w, h = cfg["panel_size"]
+    legend_h = .27*math.ceil((len(snaps)+(initial is not None))/4)+.17
+    header_h = 1.04 if cfg["show_figure_header"] else .38
+    note_h = .25 if cfg["show_figure_notes"] else 0
+    height = h*nrow+legend_h+header_h+note_h
+    fig, axes = plt.subplots(nrow,ncol,figsize=(w*ncol,height),squeeze=False)
+    fig.subplots_adjust(left=.12 if ncol==1 else .085,right=.97,top=1-header_h/height,
+                        bottom=(legend_h+note_h+.55)/height,wspace=.31,hspace=.48)
     colors = snapshot_colors(len(snaps))
     for j, field in enumerate(fields):
-        ax = fig.add_subplot(grid[j // ncol, j % ncol])
-        draw_curves(ax, snaps, field, pars, cfg, colors, initial=initial,
-                    xlabel=j // ncol == nrow - 1)
-        ax.text(1, 1.055, f"{j+1:02d}", ha="right", va="bottom",
-                transform=ax.transAxes, fontsize=9, color="#A0ABB3")
+        ax = axes.flat[j]
+        draw_curves(ax, snaps, field, pars, cfg, colors, initial=initial, xlabel=True)
+        panel_title(ax, FIELDS[field].title, j if len(fields)>1 else None, cfg)
+    for ax in list(axes.flat)[len(fields):]:
+        ax.set_visible(False)
     add_header(fig, headline, description(pars, snaps, cfg), pars)
-    snapshot_legend(fig, snaps, colors, cfg, initial=initial, y=.073)
-    figure_footer(fig, "Numerical cell-centre values  •  No spatial smoothing or interpolation")
+    snapshot_legend(fig, snaps, colors, cfg, y=(note_h+.03)/height, initial=initial)
+    figure_footer(fig, "Saved cell-centre values; no spatial smoothing.", y=.03/height)
     return fig, filename
 
 
-def draw_separate(field: str, snaps: list[Snapshot], pars: dict, cfg: dict, *,
-                  initial: Snapshot | None = None):
-    fig = plt.figure(figsize=(8.6, 5.75))
-    ax = fig.add_axes((.115, .21, .835, .56))
-    colors = snapshot_colors(len(snaps))
-    draw_curves(ax, snaps, field, pars, cfg, colors, initial=initial, xlabel=True)
-    add_header(fig, FIELDS[field].title, description(pars, snaps, cfg), pars)
-    snapshot_legend(fig, snaps, colors, cfg, initial=initial, y=.087)
-    figure_footer(fig, "AWSoM1D profiles  •  Cell-centre data", y=.023)
-    return fig, f"profile_{field}"
+def draw_separate(field: str, snaps: list[Snapshot], pars: dict, cfg: dict, *, initial: Snapshot | None = None):
+    w,h = cfg["single_figure_size"]
+    legend_h=.27*math.ceil((len(snaps)+(initial is not None))/4)+.17
+    header_h=.86 if cfg["show_figure_header"] else .38
+    note_h=.25 if cfg["show_figure_notes"] else 0
+    height=h+legend_h+header_h+note_h
+    fig,ax=plt.subplots(figsize=(w,height))
+    fig.subplots_adjust(left=.17,right=.97,top=1-header_h/height,bottom=(legend_h+note_h+.55)/height)
+    colors=snapshot_colors(len(snaps))
+    draw_curves(ax,snaps,field,pars,cfg,colors,initial=initial,xlabel=True)
+    if cfg["show_figure_header"]:
+        ax.set_title("")
+    add_header(fig,FIELDS[field].title,description(pars,snaps,cfg),pars)
+    snapshot_legend(fig,snaps,colors,cfg,y=(note_h+.03)/height,initial=initial)
+    figure_footer(fig,"Saved cell-centre values.",y=.03/height)
+    return fig,f"profile_{field}"
 
 
-def draw_speed_comparison(fields: list[str], snap: Snapshot, pars: dict, cfg: dict, *,
-                          initial: Snapshot | None = None):
-    fig = plt.figure(figsize=(8.7, 5.65))
-    ax = fig.add_axes((.125, .19, .825, .58))
-    x, xlabel = x_axis(snap, cfg)
-    if initial is not None:
-        x_initial, _ = x_axis(initial, cfg)
-    for j, key in enumerate(fields):
-        factor, _ = field_units(key, pars, cfg)
-        y = field_values(snap, key, pars) * factor
-        color = FIELD_COLORS[j % len(FIELD_COLORS)]
-        ax.plot(x, y, color=color, lw=2.55,
-                label=FIELDS[key].title, solid_capstyle="round", zorder=5 + j)
+def draw_speed_comparison(fields: list[str], snap: Snapshot, pars: dict, cfg: dict, *, initial: Snapshot | None = None):
+    w,h=cfg["single_figure_size"]
+    header_h=.92 if cfg["show_figure_header"] else .38
+    note_h=.28 if cfg["show_figure_notes"] else 0
+    height=h+header_h+note_h
+    fig,ax=plt.subplots(figsize=(w,height))
+    fig.subplots_adjust(left=.15,right=.97,top=1-header_h/height,bottom=(.58+note_h)/height)
+    x,xlabel=x_axis(snap,cfg)
+    symbols={"u":r"$u$", "vA":r"$V_A$", "cs":r"$c_s$", "c_hll":r"$c_{\rm HLL}$", "u_plus_va":r"$u+V_A$", "u_minus_va":r"$u-V_A$"}
+    speed_colors=["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf"]
+    for j,key in enumerate(fields):
+        if FIELDS[key].quantity != "velocity":
+            raise ValueError(f"speed_fields requires velocity fields: {key}")
+        factor,_=field_units(key,pars,cfg)
+        color=speed_colors[j % len(speed_colors)]
+        st=curve_style(j,len(fields),cfg)
+        # Distinguish each speed by both colour and dash pattern; initial profiles use the same
+        # pattern in light gray, so the legend stays valid even after grayscale printing.
         if initial is not None:
-            ax.plot(x_initial, field_values(initial, key, pars) * factor, color=color,
-                    lw=2.2, linestyle="--", zorder=5 + len(fields) + j)
-    ax.set_ylabel("Velocity [km/s]" if cfg["dimensional"] else "Dimensionless velocity", labelpad=8)
-    ax.set_title("Characteristic velocity scales", loc="left", pad=14, weight="bold", fontsize=11)
-    prettify_axes(ax, cfg, xlabel=xlabel)
-    handles, labels = ax.get_legend_handles_labels()
+            xi,_=x_axis(initial,cfg)
+            ax.plot(xi,field_values(initial,key,pars)*factor,**dict(st,color="#909090",linewidth=max(.9,cfg["line_width"]*.8)),zorder=3)
+        ax.plot(x,field_values(snap,key,pars)*factor,color=color,**st,
+                label=symbols.get(key,FIELDS[key].title),zorder=5+j)
+    ax.set_ylabel("Velocity [km/s]" if cfg["dimensional"] else r"Velocity / $U_*$")
+    if not cfg["show_figure_header"]:
+        panel_title(ax,"Characteristic velocities",cfg=cfg)
+    prettify_axes(ax,cfg,xlabel=xlabel)
+    handles,labels=ax.get_legend_handles_labels()
     if initial is not None and fields:
-        handles.append(Line2D([], [], color=INITIAL_COLOR, lw=2.2, linestyle="--"))
-        labels.append(INITIAL_LABEL)
-    ax.legend(handles, labels, loc="best", ncol=1, handlelength=2.8, labelspacing=.8)
-    add_header(fig, "Flow and wave velocities",
-               f"{time_label(snap, cfg).replace('$', '')}  |  " + description(pars, [snap], cfg), pars)
-    figure_footer(fig, "Alfvén and acoustic speeds are local diagnostics, not exact system eigenvalues.")
-    return fig, "velocity_scales"
+        handles.append(Line2D([],[],color="#929292",lw=1.4))
+        labels.append("Initial profiles (gray)")
+    ax.legend(handles,labels,loc="best",labelspacing=.5)
+    add_header(fig,"Characteristic velocities",time_label(snap,cfg)+"; "+description(pars,[snap],cfg),pars)
+    figure_footer(fig,"Acoustic and Alfvén speeds are local diagnostics, not exact system eigenvalues.",y=.04/height)
+    return fig,"velocity_scales"
 
 
 def temporal_edges(t: np.ndarray) -> np.ndarray:
@@ -678,6 +829,9 @@ def draw_evolution(field: str, data: list[Snapshot], pars: dict, cfg: dict):
     else:
         masked = np.ma.masked_invalid(values)
         valid = masked.compressed()
+        if valid.size == 0:
+            print(f"[SKIP] evolution {field}: no finite values.")
+            return None
         lower, upper = float(valid.min()), float(valid.max())
         if lower >= upper:
             lower -= 1e-12
@@ -698,18 +852,27 @@ def draw_evolution(field: str, data: list[Snapshot], pars: dict, cfg: dict):
                          masked, cmap="cividis",
                          norm=norm, shading="flat", rasterized=True)
     ax.set_ylabel(time_axis_label(cfg), labelpad=8)
-    ax.set_title("One-dimensional solution evolving in time", loc="left", pad=14,
-                 fontsize=11, weight="bold")
+    panel_title(ax, spec.title, cfg=cfg) if not cfg["show_figure_header"] else None
     xlabel = x_axis(data[0], cfg)[1]
     prettify_axes(ax, cfg, xlabel=xlabel)
     ax.yaxis.set_major_locator(ticker.MaxNLocator(6))
     ax.yaxis.set_minor_locator(ticker.AutoMinorLocator(2))
     ax.set_yscale("linear")
-    ax.grid(False)
+    if cfg["show_grid"]:
+        ax.set_axisbelow(False)
+        ax.grid(True, which="major", color=cfg.get("grid_color_major", "#8aa6b8"),
+                linewidth=.55, alpha=0.55, linestyle='--')
+        if cfg.get("grid_minor", False):
+            ax.grid(True, which="minor", color=cfg.get("grid_color_minor", "#d7e3ea"),
+                    linewidth=.35, alpha=0.45, linestyle=':')
+        else:
+            ax.grid(False, which="minor")
+    else:
+        ax.grid(False)
     cb_ax = fig.add_axes((.855, .19, .019, .58))
     cb = fig.colorbar(mesh, cax=cb_ax)
     cb.set_label(ylabel, labelpad=12)
-    cb.outline.set_visible(False)
+    cb.outline.set_linewidth(.8)
     cb.ax.tick_params(labelsize=9)
     add_header(fig, f"Evolution of {spec.title.lower()}", description(pars, data, cfg), pars)
     figure_footer(fig, "Space–time visualization of 1D snapshots  •  No additional spatial dimensions")
@@ -735,31 +898,646 @@ def draw_convergence(directory: Path, pars: dict, cfg: dict):
     gs = fig.add_gridspec(2, 1, left=.125, right=.95, top=.80,
                           bottom=.15, hspace=.48)
     for i, (y, title, ylabel, col) in enumerate([
-        (residual, "Stationarity residual", residual_label, FIELD_COLORS[0]),
-        (eta, "Dissipation stiffness", r"$\eta_{\rm diss}$", FIELD_COLORS[2]),
+        (residual, "Stationarity residual", residual_label, "black"),
+        (eta, "Dissipation stiffness", r"$\eta_{\rm diss}$", "black"),
     ]):
         ax = fig.add_subplot(gs[i, 0])
         yp = np.where(y > 0, y, np.nan)
-        ax.plot(times, yp, color=col, linewidth=2.2)
+        ax.plot(times, yp, color=col, linewidth=cfg["line_width"])
         ax.set_yscale("log")
-        ax.set_title(title, loc="left", pad=10, weight="bold", fontsize=11)
+        panel_title(ax, title, i, cfg)
         ax.set_ylabel(ylabel)
         ax.set_xlabel(time_axis_label(cfg) if i else "")
-        ax.spines[["top", "right"]].set_visible(False)
-        ax.grid(True, which="major", alpha=.19, linewidth=.7)
-        ax.tick_params(direction="in")
-    add_header(fig, "Numerical convergence", "SSP-RK2 evolution  |  values reported by the C++ solver", pars)
+        if cfg["show_grid"]:
+            ax.grid(True, which="major", color=cfg.get("grid_color_major", "#8aa6b8"),
+                    linewidth=.60, alpha=0.85, linestyle='--')
+            if cfg.get("grid_minor", False):
+                ax.grid(True, which="minor", color=cfg.get("grid_color_minor", "#d7e3ea"),
+                        linewidth=.40, alpha=0.70, linestyle=':')
+        ax.tick_params(which="both", direction="in", top=True, right=True)
+        ax.minorticks_on()
+    add_header(fig, "Numerical convergence", f"{pars.get('TIME_INTEGRATOR', 'Time evolution')}; C++ solver diagnostics", pars)
     figure_footer(fig, "Residual is the maximum normalized RHS; stiffness is CFL-step × damping rate.")
     return fig, "solver_convergence"
+
+
+# ============================================================================
+# TWO-DIMENSIONAL REPRESENTATION OF THE ONE-DIMENSIONAL FLUX TUBE
+# ============================================================================
+def radial_edges(s: Snapshot) -> np.ndarray:
+    return np.r_[s["r_left"][0], s["r_right"]]
+
+
+def area_from_parameters(r: np.ndarray, r_in: float, pars: dict) -> np.ndarray:
+    """Normalized Kopp-Holzer expansion, A(r_in)=1.
+
+    f(r) = f_max + (1-f_max)*(1-L(r))/(1-L(r_in)),
+    L(r) = 1/(1+exp(-(r-r_f)/sigma)).
+    Evaluate the logistic tail with logaddexp to avoid overflow.
+    """
+    if "SUPER_RADIAL_EXPANSION" not in pars:
+        raise ValueError("SUPER_RADIAL_EXPANSION is missing from parameters.txt")
+    enabled = str(pars["SUPER_RADIAL_EXPANSION"]).lower()
+    if enabled in {"0", "0.0", "false", "off"}:
+        return (r / r_in)**2
+    if enabled not in {"1", "1.0", "true", "on"}:
+        raise ValueError("Invalid SUPER_RADIAL_EXPANSION value")
+    fmax, rf, sigma = (float(pars[k]) for k in
+                       ("EXPANSION_F_MAX", "EXPANSION_R", "EXPANSION_SIGMA"))
+    if not all(map(math.isfinite, (fmax, rf, sigma))) or fmax < 1 or sigma <= 0:
+        raise ValueError("Invalid Kopp-Holzer parameters")
+    ratio = np.exp(np.logaddexp(0., (r_in - rf) / sigma)
+                   - np.logaddexp(0., (r - rf) / sigma))
+    f = fmax - (fmax - 1.) * ratio
+    return (r / r_in)**2 * f
+
+
+def tube_area_edges(s: Snapshot, pars: dict, cfg: dict) -> tuple[np.ndarray, str]:
+    """Use analytic edge areas only after checking against actual saved data."""
+    edges, r, area = radial_edges(s), s["r"], s["area"]
+    mode = cfg["tube_geometry"]
+    if mode not in {"auto", "file", "parameters"}:
+        raise ValueError(f"Unknown tube_geometry: {mode}")
+    if mode != "file":
+        try:
+            ac = area_from_parameters(r, edges[0], pars)
+            if not np.allclose(ac, area, rtol=float(cfg["tube_geometry_rtol"]), atol=1e-12):
+                err = np.max(np.abs(ac / area - 1.))
+                raise ValueError(f"parameter geometry differs from saved area (max rel. error {err:.3g})")
+            ae = area_from_parameters(edges, edges[0], pars)
+            if np.any(~np.isfinite(ae)) or np.any(ae <= 0):
+                raise ValueError("Invalid analytic edge area")
+            return ae, "Kopp-Holzer parameters verified against saved areas"
+        except (ValueError, KeyError, TypeError) as exc:
+            if mode == "parameters":
+                raise ValueError(f"Cannot reconstruct tube geometry: {exc}") from exc
+            warnings.warn(f"{s.filename}: {exc}; using saved area for tube outline.")
+    # The output stores A at centres, not at faces. Interpolate only geometry.
+    # A(r_in)=1 is specified by AWSoM1D's normalization. The last face is
+    # extrapolated using the slope between the last two saved centres.
+    lr = np.log(r)
+    la = np.log(area)
+    le = np.log(edges)
+    out = np.interp(le, np.r_[le[0], lr], np.r_[0., la])
+    slope = (la[-1] - la[-2]) / (lr[-1] - lr[-2])
+    out[-1] = la[-1] + slope * (le[-1] - lr[-1])
+    ae = np.exp(out)
+    if np.any(~np.isfinite(ae)) or np.any(ae <= 0):
+        raise ValueError(f"{s.filename}: invalid reconstructed edge area")
+    return ae, "Outline reconstructed from saved A(r)"
+
+
+def tube_snapshots(data: list[Snapshot], selected: list[Snapshot], cfg: dict) -> list[Snapshot]:
+    request = cfg["tube_time"]
+    if request == "selected":
+        return selected.copy()
+    if request == "all":
+        return data.copy()
+    if isinstance(request, (list, tuple)):
+        if not request:
+            raise ValueError("tube_time list cannot be empty")
+        snaps = [nearest_snapshot(data, t) for t in request]
+        return list({s.filename: s for s in snaps}.values())
+    return [nearest_snapshot(data, request)]
+
+
+def tube_x_edges(s: Snapshot, cfg: dict) -> tuple[np.ndarray, str]:
+    edges = radial_edges(s).copy()
+    coordinate, scale = cfg["tube_x_coordinate"], cfg["tube_x_scale"]
+    if coordinate == "height":
+        edges -= 1.
+        label = r"$(r-R_\odot)/R_\odot$"
+        if cfg["dimensional"]:
+            label = r"$r-R_\odot$ [km]"
+    elif coordinate == "r":
+        label = r"$r/R_\odot$"
+        if cfg["dimensional"]:
+            label = r"$r$ [km]"
+    else:
+        raise ValueError("tube_x_coordinate must be 'r' or 'height'")
+    if scale not in {"linear", "log", "symlog"}:
+        raise ValueError("tube_x_scale must be linear, log or symlog")
+    if scale == "log" and np.any(edges <= 0):
+        raise ValueError("Log tube axis requires positive edges; use r or symlog for height=0.")
+    return edges * distance_factor(cfg), label
+
+
+def tube_values(s: Snapshot, field: str, pars: dict, cfg: dict) -> np.ma.MaskedArray:
+    factor, _ = field_units(field, pars, cfg)
+    values = np.ma.masked_invalid(field_values(s, field, pars) * factor)
+    scale = tube_scale(field, cfg)
+    if scale == "log":
+        values = np.ma.masked_less_equal(values, 0.)
+    return values
+
+
+def tube_scale(field: str, cfg: dict) -> str:
+    scale = cfg["tube_color_scale_overrides"].get(field, FIELDS[field].scale)
+    if scale not in {"linear", "log"}:
+        raise ValueError(f"Invalid tube color scale for {field}: {scale}")
+    return scale
+
+
+def tube_norm(field: str, snaps: list[Snapshot], pars: dict, cfg: dict):
+    scale = tube_scale(field, cfg)
+    limits = cfg["tube_color_limits"].get(field)
+    if limits is None:
+        # Use only visible cells when zoomed, with the same rule for all times.
+        bounds = []
+        for s in snaps:
+            vals = tube_values(s, field, pars, cfg)
+            x, _ = tube_x_edges(s, cfg)
+            if cfg["tube_x_limits"] is not None:
+                lo, hi = cfg["tube_x_limits"]
+                f = distance_factor(cfg)
+                visible = (x[1:] > (-np.inf if lo is None else lo * f)) & (x[:-1] < (np.inf if hi is None else hi * f))
+                vals = vals[visible]
+            v = vals.compressed()
+            if v.size:
+                bounds.append((float(v.min()), float(v.max())))
+        if not bounds:
+            return None
+        low, high = min(a for a, _ in bounds), max(b for _, b in bounds)
+        if low == high:
+            if scale == "log":
+                low, high = low / 1.01, high * 1.01
+            else:
+                pad = max(abs(low) * .01, 1e-12)
+                low, high = low - pad, high + pad
+    else:
+        low, high = map(float, limits)
+    if not (math.isfinite(low) and math.isfinite(high) and low < high):
+        raise ValueError(f"Invalid color limits for {field}: {low}, {high}")
+    if scale == "log":
+        if low <= 0:
+            raise ValueError(f"Log color limits must be positive for {field}")
+        return mcolors.LogNorm(vmin=low, vmax=high)
+    return mcolors.Normalize(vmin=low, vmax=high)
+
+
+def draw_tube_panel(ax, s: Snapshot, field: str, pars: dict, cfg: dict,
+                    norms: dict, ae: np.ndarray):
+    x, xlabel = tube_x_edges(s, cfg)
+    # Circular cross-section: a/a0 = sqrt(A/A0), with A0=1 in output.
+    # Both transverse edges are drawn in units of the unknown base radius a0.
+    radius = np.sqrt(ae)
+    xx = np.vstack([x, x])
+    yy = np.vstack([-radius, radius])
+    vals = tube_values(s, field, pars, cfg)
+    norm = norms[field]
+    cmap = plt.get_cmap(map_cmap(cfg["tube_cmap_overrides"].get(field, cfg["tube_cmap"]), cfg)).copy()
+    cmap.set_bad("#E3E3E3")
+    # One quadrilateral per actual radial cell. No spatial interpolation of q.
+    # The single stored value is repeated across its entire cross-section.
+    if norm is None:
+        ax.fill_between(x, -radius, radius, color="#E3E3E3")
+        ax.text(.5, .5, "No valid values for this scale", transform=ax.transAxes,
+                ha="center", va="center", fontsize=9, color=INK)
+    else:
+        mesh = ax.pcolormesh(xx, yy, vals[np.newaxis, :], shading="flat",
+                             cmap=cmap, norm=norm, antialiased=False,
+                             rasterized=cfg["tube_rasterized"])
+        _, ylabel = field_units(field, pars, cfg)
+        cbar = ax.figure.colorbar(mesh, ax=ax, pad=.025, fraction=.049)
+        cbar.set_label(ylabel, labelpad=6)
+        cbar.ax.tick_params(which="both", direction="in", labelsize=cfg["font_size"]-1)
+        cbar.outline.set_linewidth(.5)
+    if cfg["tube_show_outline"]:
+        ax.plot(x, radius, color=INK, lw=.85)
+        ax.plot(x, -radius, color=INK, lw=.85)
+        ax.vlines([x[0], x[-1]], [-radius[0], -radius[-1]], [radius[0], radius[-1]], color=INK, lw=.85)
+    if cfg["tube_show_cells"]:
+        ax.vlines(x, -radius, radius, color=INK, lw=.35, alpha=.26)
+    if cfg["tube_show_centerline"]:
+        ax.axhline(0, color=INK, lw=.65, ls="--", alpha=.55)
+    scale = cfg["tube_x_scale"]
+    if scale == "symlog":
+        ax.set_xscale(scale, linthresh=float(cfg["tube_symlog_linthresh"]) * distance_factor(cfg))
+    else:
+        ax.set_xscale(scale)
+    xmin, xmax = x[0], x[-1]
+    if cfg["tube_x_limits"] is not None:
+        lo, hi = cfg["tube_x_limits"]
+        f = distance_factor(cfg)
+        xmin = max(xmin, float(lo) * f) if lo is not None else xmin
+        xmax = min(xmax, float(hi) * f) if hi is not None else xmax
+    if not xmin < xmax:
+        raise ValueError("tube_x_limits do not overlap the computational domain")
+    ax.set_xlim(xmin, xmax)
+    # Scale the transverse axis to the visible part, not to the full 70 Rsun.
+    local = radius[(x >= xmin) & (x <= xmax)]
+    ymax = float(max(np.max(local) if local.size else 0.,
+                     *np.interp([xmin, xmax], x, radius)))
+    ax.set_ylim(-1.06 * ymax, 1.06 * ymax)
+    ax.set_aspect("auto")  # axes have different units; not a true-scale meridional map
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(r"$y/a_0$")
+    panel_title(ax, FIELDS[field].title, cfg=cfg)
+    if cfg["tube_show_grid"]:
+        ax.set_axisbelow(False)
+        ax.grid(True, which="major", color=cfg.get("tube_grid_color", "#355c7d"),
+                linewidth=.55, alpha=float(cfg.get("tube_grid_alpha", 0.28)), linestyle='--')
+        if cfg.get("tube_grid_minor", False):
+            ax.grid(True, which="minor", color=cfg.get("tube_grid_color", "#355c7d"),
+                    linewidth=.35, alpha=max(0.12, 0.6 * float(cfg.get("tube_grid_alpha", 0.28))), linestyle=':')
+        else:
+            ax.grid(False, which="minor")
+    else:
+        ax.grid(False)
+    ax.tick_params(which="both", top=True, right=True, direction="in")
+    ax.minorticks_on()
+
+
+def draw_tube_maps(s: Snapshot, fields: list[str], pars: dict, cfg: dict,
+                   norms: dict, *, initial=False):
+    if not fields:
+        return []
+    ae, geometry_note = tube_area_edges(s, pars, cfg)
+    layout = cfg["tube_layout"]
+    if layout == "dashboard":
+        groups = [fields]
+    elif layout == "separate":
+        groups = [[field] for field in fields]
+    else:
+        raise ValueError("tube_layout must be 'dashboard' or 'separate'")
+    figures = []
+    for group in groups:
+        ncol = min(len(group), max(1, int(cfg["tube_columns"])))
+        nrow = math.ceil(len(group) / ncol)
+        w, h = cfg["tube_panel_size"]
+        fig, axes = plt.subplots(nrow, ncol, figsize=(w*ncol, h*nrow + .75),
+                                 squeeze=False, layout="constrained")
+        for i, field in enumerate(group):
+            draw_tube_panel(axes.flat[i], s, field, pars, cfg, norms, ae)
+            panel_title(axes.flat[i], FIELDS[field].title, i if len(group)>1 else None, cfg)
+        for ax in list(axes.flat)[len(group):]:
+            ax.set_visible(False)
+        title = "Initial profile" if initial else time_label(s, cfg)
+        if cfg["show_figure_header"]:
+            fig.suptitle(f"Magnetic flux tube; {title}\n"
+                         "1D cell values, uniform across each cross-section; " + geometry_note,
+                         fontsize=cfg["font_size"]+1, fontweight="normal")
+        # Include the source filename to keep different times from overwriting one another.
+        stem = Path(s.filename).name.replace(".", "_")
+        prefix = "tube_initial" if initial else f"tube_{stem}"
+        figures.append((fig, f"{prefix}_{group[0]}" if layout == "separate" else prefix))
+    return figures
+
+
+# ============================================================================
+# SUMMARY TABLES — one source of rows for the LaTeX and image exports
+# ============================================================================
+@dataclass
+class SummaryTable:
+    stem: str
+    title: str
+    headers: tuple[str, ...]
+    rows: list[tuple[str, ...]]
+    note: str = ""
+
+
+def table_number(value, cfg: dict) -> str:
+    """Use significant digits, not fixed decimals (important for small rho/w)."""
+    if value is None:
+        return "--"
+    if isinstance(value, (int, float, np.number)):
+        if not np.isfinite(value):
+            return "--"
+        return f"{float(value):.{int(cfg['table_significant_digits'])}g}"
+    return str(value) or "--"
+
+
+def summary_snapshots(data: list[Snapshot], selected: list[Snapshot], cfg: dict):
+    request = cfg["table_time"]
+    if request == "selected":
+        return selected
+    if request == "all":
+        return data
+    if isinstance(request, (list, tuple)):
+        if not request:
+            raise ValueError("table_time list cannot be empty")
+        return list({s.filename: s for s in (nearest_snapshot(data, t) for t in request)}.values())
+    return [nearest_snapshot(data, request)]
+
+
+def summary_stem(s: Snapshot) -> str:
+    return "summary_" + Path(s.filename).name.replace(".", "_")
+
+
+def snapshot_metadata(s: Snapshot, pars: dict):
+    """Never use final run metadata as metadata of an intermediate snapshot."""
+    t, step = s.time, s.step
+    if s.filename == "results.txt":
+        if not np.isfinite(t):
+            try:
+                t = float(pars.get("final_time", math.nan))
+            except (TypeError, ValueError):
+                t = math.nan
+        if step < 0:
+            try:
+                step = int(pars.get("final_step", -1))
+            except (TypeError, ValueError, OverflowError):
+                step = -1
+    return t, (None if step < 0 else str(int(step)))
+
+
+def run_summary_table(s: Snapshot, pars: dict, cfg: dict) -> SummaryTable:
+    fmt = lambda v: table_number(v, cfg)
+    t, step = snapshot_metadata(s, pars)
+    rows = [("Snapshot file", s.filename, ""),
+            ("Snapshot time", fmt(t), "model units"),
+            ("Snapshot time", fmt(float(t) * T_STAR_S / 3600), "h"),
+            ("Snapshot step", step or "--", ""),
+            ("Dissipation stiffness (eta)", fmt(s.eta), "dimensionless"),
+            ("Physical cells", str(len(s['r'])), "from data"),
+            ("Inner / outer radius", f"{fmt(s['r_left'][0])} / {fmt(s['r_right'][-1])}", "R_sun"),
+            ("First / last cell width", f"{fmt(s['width'][0])} / {fmt(s['width'][-1])}", "R_sun"),
+            ("First width ratio", fmt(s['width'][1] / s['width'][0]), "from data")]
+    groups = [
+        ("RIEMANN_SOLVER", "Riemann solver", ""),
+        ("LIMITER_NAME", "Slope limiter", ""),
+        ("SCHEME_ORDER", "Spatial scheme order", ""),
+        ("TIME_INTEGRATOR", "Time integrator", ""),
+        ("CFL_NUMBER", "CFL number", ""),
+        ("SOURCE_CFL", "Source CFL", ""),
+        ("LIMIT_SOURCE_STEP", "Source step limiter", "0/1"),
+        ("NG", "Ghost layers per side", ""),
+        ("GRID_RATIO", "Prescribed grid ratio", ""),
+        ("GAMMA", "Gamma (adiabatic index)", ""),
+        ("THETA", "Theta (equation of state)", ""),
+        ("B", "B (magnetic coefficient)", ""),
+        ("D", "D (dissipation coefficient)", ""),
+        ("OMEGA_0", "Omega_0 (base wave energy)", ""),
+        ("ENABLE_REFLECTION", "Wave reflection", "0/1"),
+        ("SUPER_RADIAL_EXPANSION", "Superradial expansion", "0/1"),
+        ("EXPANSION_F_MAX", "Expansion f_max", ""),
+        ("EXPANSION_R", "Expansion centre", "R_sun"),
+        ("EXPANSION_SIGMA", "Expansion width", "R_sun"),
+        ("END_TIME", "Requested end time", "model units"),
+        ("CONVERGENCE_TOL", "Convergence tolerance", ""),
+        ("CONV_NEEDED", "Required convergence checks", ""),
+    ]
+    defaults = pars.get("_defaulted_keys", set())
+    for key, label, units in groups:
+        rows.append((label, fmt(pars.get(key)), (units + " (fallback)").strip() if key in defaults else units))
+    rows.append(("Dissipation diagnostic", str(cfg["dissipation_model"]), "visualizer"))
+    if cfg["table_units"] in {"physical", "both"}:
+        density = float(cfg["rho_ph_kg_m3"])
+        temp, _ = field_units("T", pars, dict(cfg, dimensional=True))
+        mag, _ = field_units("magnetic_field", pars, dict(cfg, dimensional=True))
+        rows += [("Reference density", fmt(density), "kg/m^3 (user)"),
+                 ("Mean molecular weight", fmt(cfg["mean_molecular_weight"]), "user setting"),
+                 ("Reference temperature", fmt(temp), "K"),
+                 ("Reference velocity", fmt(U_STAR_M_S / 1000), "km/s"),
+                 ("Reference time", fmt(T_STAR_S), "s"),
+                 ("Reference magnetic scale", fmt(mag), "G"),
+                 ("Base cross-section", fmt(cfg["base_area_m2"]), "m^2 (user)")]
+    return SummaryTable(summary_stem(s) + "_run", "Run parameters and numerical setup",
+                        ("Parameter", "Value", "Units / source"), rows,
+                        "Model coefficients are dimensionless unless indicated. -- = unavailable. Fallback = visualizer default.")
+
+
+# Plain-text labels shared by both exports; all conversion factors come from field_units().
+TABLE_LABELS = {
+    "rho": "Density (rho)", "u": "Flow speed (u)", "p": "Gas pressure (p)",
+    "T": "Temperature (T)", "momentum": "Momentum density", "energy": "Total energy density",
+    "w_plus": "Outward wave energy", "w_minus": "Inward wave energy", "w_sum": "Total wave energy",
+    "wave_ratio": "Wave ratio (w-/w+)", "P_A": "Wave pressure", "p_total": "Total pressure (p+P_A)",
+    "vA": "Alfven speed", "cs": "Sound speed", "c_hll": "HLL speed bound", "mach_s": "Sonic Mach number",
+    "mach_a": "Alfvenic Mach number", "entropy": "Entropy proxy", "mass_flux": "Mass flow / base area",
+    "Q_diss": "Turbulent dissipation", "gamma_plus": "Outward damping rate", "gamma_minus": "Inward damping rate",
+    "energy_thermal": "Thermal energy density", "energy_kinetic": "Kinetic energy density",
+    "u_plus_va": "u + V_A", "u_minus_va": "u - V_A", "area": "Area ratio (A/A_0)",
+    "magnetic_field": "Magnetic field magnitude", "expansion": "Superradial factor",
+}
+TABLE_PHYSICAL_UNITS = {
+    "density": "kg/m^3", "velocity": "km/s", "pressure": "Pa", "temperature": "K",
+    "momentum": "kg/(m^2 s)", "energy_density": "J/m^3", "entropy": "Pa/(kg/m^3)^gamma",
+    "heating": "W/m^3", "frequency": "1/s", "magnetic": "G",
+}
+
+
+def table_field_info(key: str, pars: dict, cfg: dict, physical: bool):
+    label = TABLE_LABELS.get(key, FIELDS[key].title)
+    factor, _ = field_units(key, pars, dict(cfg, dimensional=physical))
+    units = TABLE_PHYSICAL_UNITS.get(FIELDS[key].quantity, "--") if physical else "--"
+    if key == "mass_flux":
+        label = "Mass-flow invariant (A rho u)"
+        if physical:
+            label = "Mass flow / base area" if cfg["base_area_m2"] is None else "Mass flow"
+            units = "kg/(m^2 s)" if cfg["base_area_m2"] is None else "kg/s"
+    if key == "area" and physical and cfg["base_area_m2"] is not None:
+        label, units = "Cross-sectional area", "m^2"
+    return label, factor, units
+
+
+def profile_summary_table(s: Snapshot, pars: dict, cfg: dict, physical: bool) -> SummaryTable:
+    fmt = lambda v: table_number(v, cfg)
+    rows = []
+    for key in cfg["table_fields"]:
+        label, factor, units = table_field_info(key, pars, cfg, physical)
+        y = np.asarray(field_values(s, key, pars), dtype=float) * factor
+        ids = np.flatnonzero(np.isfinite(y))
+        if ids.size:
+            imin, imax = ids[np.argmin(y[ids])], ids[np.argmax(y[ids])]
+            extrema = (fmt(y[imin]), fmt(y[imax]), fmt(s['r'][imax]))
+        else:
+            extrema = ("--", "--", "--")
+        rows.append((label, units, fmt(y[0]), fmt(y[-1]), *extrema))
+    mode = "physical" if physical else "dimensionless"
+    return SummaryTable(summary_stem(s) + "_" + mode, f"Physical profiles | {mode} values",
+                        ("Quantity", "Unit", "First cell", "Last cell", "Minimum", "Maximum", "r at max / R_sun"),
+                        rows, "All statistics use saved physical cells, not ghost cells or boundary values. -- = undefined or no unit.")
+
+
+def unity_crossings(r: np.ndarray, mach: np.ndarray) -> list[float]:
+    """Linear interpolation between adjacent finite centres; do not extrapolate.
+
+    A plateau at unity is represented by its two endpoints (one if single cell).
+    """
+    y = np.asarray(mach) - 1.0
+    roots = []
+    for i in range(len(r)):
+        if not np.isfinite(y[i]):
+            continue
+        if y[i] == 0:
+            left = i == 0 or y[i-1] != 0
+            right = i == len(r)-1 or y[i+1] != 0
+            if left or right:
+                roots.append(float(r[i]))
+        if i and np.isfinite(y[i-1]) and ((y[i-1] < 0 < y[i]) or (y[i] < 0 < y[i-1])):
+            roots.append(float(r[i-1] + (r[i]-r[i-1]) * (-y[i-1]) / (y[i]-y[i-1])))
+    return roots
+
+
+def diagnostic_summary_table(s: Snapshot, pars: dict, cfg: dict) -> SummaryTable:
+    fmt = lambda v: table_number(v, cfg)
+    r = s['r']
+    rows = []
+    # Mach=1 locations are kinematic diagnostics, not exact eigenvalue critical points.
+    for field, name in [("mach_s", "Sonic"), ("mach_a", "Alfvenic")]:
+        roots = unity_crossings(r, field_values(s, field, pars))
+        rows.append((name + " Mach=1 locations (count)", str(len(roots)), ""))
+        if roots:
+            for i, root in enumerate(roots[:int(cfg["table_max_crossings"])], 1):
+                rows.append((f"{name} Mach=1 location {i}", fmt(root), "R_sun"))
+            if len(roots) > int(cfg["table_max_crossings"]):
+                rows.append((name + " additional locations", str(len(roots)-int(cfg["table_max_crossings"])), "not listed"))
+        else:
+            rows.append((name + " Mach=1 location", "--", "not resolved"))
+    flux = field_values(s, "mass_flux", pars)
+    norm = float(np.max(np.abs(flux)))
+    spread = 100 * (float(flux.max()) - float(flux.min())) / norm if norm > 0 else math.nan
+    rows += [("Mass-flow relative spread", fmt(spread), "% of max |A rho u|"),
+             ("Minimum A rho u", fmt(flux.min()), "model units"),
+             ("Maximum A rho u", fmt(flux.max()), "model units")]
+    for field, label in [("T", "Temperature maximum"), ("u", "Velocity maximum"), ("Q_diss", "Dissipation maximum")]:
+        vals = field_values(s, field, pars)
+        valid = np.flatnonzero(np.isfinite(vals))
+        if valid.size:
+            idx = valid[np.argmax(vals[valid])]
+            rows.append((label + " location", fmt(r[idx]), "R_sun"))
+    q = field_values(s, "Q_diss", pars)
+    integral = float(np.sum(q * s['volume']))
+    rows.append(("Integrated wave-energy sink", fmt(integral), "model units"))
+    if cfg["table_units"] in {"physical", "both"}:
+        qfactor, _ = field_units("Q_diss", pars, dict(cfg, dimensional=True))
+        physical = integral * qfactor * R_STAR_M
+        if cfg['base_area_m2'] is None:
+            rows.append(("Integrated wave-energy sink / base area", fmt(physical), "W/m^2"))
+        else:
+            rows.append(("Integrated wave-energy sink (tube)", fmt(physical * float(cfg['base_area_m2'])), "W"))
+    return SummaryTable(summary_stem(s) + "_diagnostics", "Flow and conservation diagnostics",
+                        ("Diagnostic", "Value", "Unit / convention"), rows,
+                        "Mach=1: interpolation of |u|/c_s or |u|/V_A, not exact system critical points. Spread alone does not establish stationarity.")
+
+
+def build_summary_tables(s: Snapshot, pars: dict, cfg: dict) -> list[SummaryTable]:
+    units = cfg["table_units"]
+    if units not in {"dimensionless", "physical", "both"}:
+        raise ValueError("table_units must be dimensionless, physical or both")
+    tables = [run_summary_table(s, pars, cfg)]
+    if units in {"dimensionless", "both"}:
+        tables.append(profile_summary_table(s, pars, cfg, False))
+    if units in {"physical", "both"}:
+        tables.append(profile_summary_table(s, pars, cfg, True))
+    tables.append(diagnostic_summary_table(s, pars, cfg))
+    return tables
+
+
+def latex_escape(value: str) -> str:
+    replacements = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
+                    "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
+                    "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+    return "".join(replacements.get(c, c) for c in str(value))
+
+
+def latex_cell(value: str) -> str:
+    # Convert standalone scientific notation into proper mathematical notation.
+    import re
+    match = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)[eE]([+-]?\d+)", value)
+    if match:
+        return rf"\({match[1]}\times 10^{{{int(match[2])}}}\)"
+    if value == "--":
+        return r"\textemdash{}"
+    return latex_escape(value)
+
+
+def output_directory(directory: Path, cfg: dict) -> Path:
+    path = Path(cfg["output_folder"]) if cfg["output_folder"] else directory
+    if cfg["output_folder"] and not path.is_absolute():
+        path = directory / path
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def export_summary_latex(tables: list[SummaryTable], s: Snapshot, directory: Path, cfg: dict):
+    path = output_directory(directory, cfg) / (summary_stem(s) + ".tex")
+    lines = [r"% Include with \input{...}. Required packages: booktabs, adjustbox.",
+             r"% \usepackage{booktabs,adjustbox}", ""]
+    for table in tables:
+        lines += [r"\begin{table}[htbp]", r"\centering", r"\small",
+                  r"\caption{" + latex_escape(table.title + " | " + s.filename) + "}",
+                  r"\begin{adjustbox}{max totalsize={\linewidth}{0.82\textheight},center}",
+                  r"\begin{tabular}{@{}l" + "r" * (len(table.headers)-1) + "@{}}", r"\toprule",
+                  " & ".join(map(latex_cell, table.headers)) + r" \\", r"\midrule"]
+        lines += [" & ".join(map(latex_cell, row)) + r" \\" for row in table.rows]
+        lines += [r"\bottomrule", r"\end{tabular}", r"\end{adjustbox}", r"\par\smallskip",
+                  r"{\footnotesize " + latex_escape(table.note) + r"\par}", r"\end{table}", ""]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    print("[SAVED]", path)
+
+
+def draw_summary_table(table: SummaryTable, s: Snapshot, cfg: dict):
+    import re
+    import textwrap
+    from matplotlib.font_manager import FontProperties
+    from matplotlib.textpath import TextPath
+    size=float(cfg["table_font_size"])
+    def display(value):
+        match=re.fullmatch(r"([+-]?\d+(?:\.\d+)?)[eE]([+-]?\d+)",value)
+        if match:
+            return rf"${match[1]}\times 10^{{{int(match[2])}}}$"
+        notation = {"kg/m^3":r"kg m$^{-3}$", "J/m^3":r"J m$^{-3}$",
+                    "W/m^3":r"W m$^{-3}$", "W/m^2":r"W m$^{-2}$",
+                    "kg/(m^2 s)":r"kg m$^{-2}$ s$^{-1}$", "m^2":r"m$^2$",
+                    "km/s":r"km s$^{-1}$", "kg/s":r"kg s$^{-1}$",
+                    "1/s":r"s$^{-1}$", "R_sun":r"$R_\odot$",
+                    "r at max / R_sun":r"$r_{\max}/R_\odot$",
+                    "Density (rho)":r"Density $\rho$", "Flow speed (u)":r"Flow speed $u$",
+                    "Gas pressure (p)":r"Gas pressure $p$", "Temperature (T)":r"Temperature $T$",
+                    "Wave ratio (w-/w+)":r"Wave ratio $w_-/w_+$", "Area ratio (A/A_0)":r"Area ratio $A/A_0$",
+                    "Alfven speed":r"Alfvén speed $V_A$", "Sound speed":r"Sound speed $c_s$"}
+        return "—" if value=="--" else notation.get(value,value)
+    rows=[tuple(display(x) for x in row) for row in table.rows]
+    prop=FontProperties(family="STIXGeneral",size=size)
+    def text_width(x):
+        return max(0, TextPath((0,0), x or " ", prop=prop).get_extents().width) if x.strip() else 0
+    headers=tuple(display(x) for x in table.headers)
+    widths=np.array([max(text_width(row[j]) for row in [headers,*rows])+size*2.0
+                     for j in range(len(table.headers))])
+    width=max(7.5,widths.sum()/72+.6)
+    note=textwrap.fill(table.note,width=max(55,int((width-.6)*72/(size*.48))))
+    note_height=.19*(note.count("\n")+1)+.22
+    row_height=max(.235,size/72*1.65)
+    height=(len(rows)+1)*row_height+note_height+.85
+    fig=plt.figure(figsize=(width,height))
+    left=.3/width; right=1-left
+    fig.text(left,1-.16/height,table.title,fontsize=size+2,weight="bold",va="top")
+    fig.text(left,1-.43/height,f"AWSoM1D — {s.filename}",fontsize=size,color=MUTED,va="top")
+    ax=fig.add_axes((left,note_height/height,right-left,(len(rows)+1)*row_height/height))
+    ax.set_axis_off()
+    artist=ax.table(cellText=rows,colLabels=headers,cellLoc="right",colLoc="right",
+                    colWidths=widths/widths.sum(),bbox=(0,0,1,1))
+    artist.auto_set_font_size(False); artist.set_fontsize(size)
+    for (i,j),cell in artist.get_celld().items():
+        cell.PAD=.055; cell.visible_edges=""; cell.set_facecolor("white")
+        cell.get_text().set_color(INK)
+        if i==0: cell.get_text().set_weight("bold")
+        if j==0 or (len(table.headers)==3 and j==2) or (len(table.headers)==7 and j==1):
+            cell.get_text().set_ha("left")
+    for y,lw in [(1,1.15),(1-1/(len(rows)+1),.65),(0,1.15)]:
+        ax.plot([0,1],[y,y],transform=ax.transAxes,color="black",lw=lw,clip_on=False)
+    fig.text(left,.13/height,note,fontsize=size-1,color=INK,va="bottom")
+    return fig,table.stem
+
+
+def export_table_image(fig, stem: str, directory: Path, cfg: dict):
+    if not cfg["save_tables"]:
+        return
+    folder = output_directory(directory, cfg)
+    for fmt in cfg["table_image_formats"]:
+        if fmt not in {"png", "pdf", "svg"}:
+            raise ValueError(f"Unsupported table image format: {fmt}")
+        path = folder / f"{stem}.{fmt}"
+        fig.savefig(path, dpi=int(cfg["save_dpi"]), bbox_inches="tight")
+        print("[SAVED]", path)
 
 
 def export_if_requested(fig, stem: str, directory: Path, cfg: dict):
     if not cfg["save_figures"]:
         return
-    output_dir = Path(cfg["output_folder"])
-    if not output_dir.is_absolute():
-        output_dir = directory / output_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = output_directory(directory, cfg)
     for fmt in cfg["save_formats"]:
         if fmt not in {"png", "pdf", "svg"}:
             raise ValueError(f"Unsupported format {fmt!r}; select png/pdf/svg")
@@ -770,11 +1548,18 @@ def export_if_requested(fig, stem: str, directory: Path, cfg: dict):
 
 def main() -> None:
     cfg = CONFIG
+    mode = str(cfg["mode"]).lower()
+    if mode not in {"1d", "2d", "both"}:
+        raise ValueError("mode must be '1d', '2d' or 'both'")
+    make_1d, make_2d = mode in {"1d", "both"}, mode in {"2d", "both"}
     setup_style(cfg["style"])
     directory, data = collect_snapshots(Path(cfg["base_path"]), cfg["data_file"])
     check_common_grid(data)
     pars = read_parameters(directory)
-    if cfg["dimensional"]:
+    pars["_dissipation_model"] = cfg["dissipation_model"]
+    if cfg["base_area_m2"] is not None and (not math.isfinite(float(cfg["base_area_m2"])) or float(cfg["base_area_m2"]) <= 0):
+        raise ValueError("base_area_m2 must be positive or None")
+    if cfg["dimensional"] or (cfg["make_summary_tables"] and cfg["table_units"] in {"physical", "both"}):
         for name, value in (("rho_ph_kg_m3", cfg["rho_ph_kg_m3"]),
                             ("mean_molecular_weight", cfg["mean_molecular_weight"]),
                             ("THETA", pars["THETA"])):
@@ -782,7 +1567,7 @@ def main() -> None:
                 raise ValueError(f"{name} must be finite and positive for dimensional plots.")
     selected = chosen_snapshots(data, cfg)
     initial = None
-    if cfg["show_initial_profiles"]:
+    if (make_1d and cfg["show_initial_profiles"]) or (make_2d and cfg["tube_include_initial"]):
         initial_path = directory / "initial_conditions.txt"
         try:
             initial = read_text(initial_path)
@@ -791,22 +1576,36 @@ def main() -> None:
     print(f"[INFO] Loaded {len(data)} distinct snapshot(s) from {directory}")
     print("[INFO] Plotting:", ", ".join(time_label(s, cfg).replace("$", "") for s in selected))
     print("[INFO] Profiles:", len(data[0]["r"]), "physical cells")
-    print("[INFO] Saving is", "ON" if cfg["save_figures"] else "OFF (display only)")
+    print("[INFO] Plot export:", cfg["save_figures"], "| Table export:", cfg["save_tables"] and cfg["make_summary_tables"])
     figures = []
 
-    if cfg["make_dashboard"]:
+    initial_1d = initial if cfg["show_initial_profiles"] else None
+    if make_1d and cfg["make_dashboard"]:
         figures.append(draw_dashboard(cfg["dashboard_fields"], selected, pars, cfg,
-                                      "Solar wind · macroscopic structure", "solar_wind_overview",
-                                      initial=initial))
-    if cfg["make_turbulence_dashboard"]:
+                                      "Solar wind: radial profiles", "solar_wind_overview",
+                                      initial=initial_1d))
+    if make_1d and cfg["make_turbulence_dashboard"]:
         figures.append(draw_dashboard(cfg["turbulence_fields"], selected, pars, cfg,
-                                      "Alfvénic turbulence · energy and dissipation", "turbulence_overview",
-                                      initial=initial))
-    for key in cfg["separate_fields"]:
-        figures.append(draw_separate(key, selected, pars, cfg, initial=initial))
-    if cfg["make_speed_comparison"]:
+                                      "Alfvénic turbulence: energy and dissipation", "turbulence_overview",
+                                      initial=initial_1d))
+    for key in (cfg["separate_fields"] if make_1d else []):
+        figures.append(draw_separate(key, selected, pars, cfg, initial=initial_1d))
+    if make_1d and cfg["make_speed_comparison"]:
         figures.append(draw_speed_comparison(cfg["speed_fields"],
-                        nearest_snapshot(data, cfg["speed_time"]), pars, cfg, initial=initial))
+                        nearest_snapshot(data, cfg["speed_time"]), pars, cfg, initial=initial_1d))
+    if make_2d:
+        snaps = tube_snapshots(data, selected, cfg)
+        initial_tube = initial if cfg["tube_include_initial"] else None
+        all_maps = [(s, False) for s in snaps]
+        if initial_tube is not None:
+            all_maps.insert(0, (initial_tube, True))
+        fields = cfg["tube_fields"]
+        shared = None
+        if cfg["tube_common_color_scale"]:
+            shared = {field: tube_norm(field, [s for s, _ in all_maps], pars, cfg) for field in fields}
+        for s, is_initial in all_maps:
+            norms = shared if shared is not None else {field: tube_norm(field, [s], pars, cfg) for field in fields}
+            figures.extend(draw_tube_maps(s, fields, pars, cfg, norms, initial=is_initial))
     for key in cfg["evolution_fields"]:
         figures.append(draw_evolution(key, data, pars, cfg))
     if cfg["make_convergence_plot"]:
@@ -819,7 +1618,19 @@ def main() -> None:
         fig, name = item
         export_if_requested(fig, name, directory, cfg)
         made += 1
-    print(f"[INFO] Ready: {made} figure(s).")
+    if cfg["make_summary_tables"]:
+        for snap in summary_snapshots(data, selected, cfg):
+            tables = build_summary_tables(snap, pars, cfg)
+            if cfg["save_tables"]:
+                export_summary_latex(tables, snap, directory, cfg)
+            for table in tables:
+                if cfg["show_figures"] or cfg["save_tables"]:
+                    fig, stem = draw_summary_table(table, snap, cfg)
+                    export_table_image(fig, stem, directory, cfg)
+                    made += 1
+                    if not cfg["show_figures"]:
+                        plt.close(fig)
+    print(f"[INFO] Ready: {made} figure(s), including summary table images.")
     if cfg["show_figures"]:
         plt.show()
     else:
