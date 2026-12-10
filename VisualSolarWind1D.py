@@ -14,6 +14,9 @@ Reads the program's exact output formats:
 
 Plots and summary tables have independent export switches in CONFIG.
 Tables use the same numerical data and normalization as the plots.
+The default physical normalization is the upper chromosphere (40 G,
+50,000 K, ion density 2e16 m^-3). Run coefficients are read from
+parameters.txt; the reference values in CONFIG are checks, not overrides.
 The script never solves the equations. 1D profiles use actual cell centres;
 2D maps use constant cell values across the tube. Only the tube outline may
 be reconstructed from the geometry parameters or interpolated from saved areas.
@@ -41,11 +44,11 @@ CONFIG = {
     # 1. MAIN SWITCH AND INPUT FILES
     # ========================================================================
     "mode": "1d",  # "1d", "2d", or "both"
-    "base_path": r"F:\Yandex.Disk\Results\AWSoM1D-cloud\run11",
+    "base_path": r"F:\Yandex.Disk\Results\AWSoM1D-cloud\run18",
     # EXPORT — shared destination for all plots and tables. Relative paths
     # are resolved against the input directory; use an absolute path if needed.
     "output_folder": "figures",  # None or "" = directly beside results
-    "save_figures": False,              # save ordinary plots / tube maps
+    "save_figures": True,              # save ordinary plots / tube maps
     "save_tables": False,               # save .tex and table images independently
     "save_formats": ["pdf",],
     "table_image_formats": ["png"],    # optionally add "pdf" or "svg"
@@ -56,7 +59,7 @@ CONFIG = {
     "max_curves": 4,
 
     # SUMMARY TABLES (independent of 1D / 2D mode)
-    "make_summary_tables": True,
+    "make_summary_tables": False,
     "table_time": "last",  # "first", "last", "selected", "all", 40, [0, 20, 40]
     "table_units": "both",  # "dimensionless", "physical", or "both"
     "table_fields": ["rho", "u", "p", "T", "vA", "cs", "mach_s", "mach_a",
@@ -126,16 +129,27 @@ CONFIG = {
     # ========================================================================
     "evolution_fields": [],  # space-time diagrams, require multiple saved times
     "make_convergence_plot": False,
-    # Keep the dissipation stencil from the original visualizer by default.
-    # "area_sqrt" uses D / sqrt(A) (only if this matches your C++ solver).
-    "dissipation_model": "original_stencil",  # or "area_sqrt"
+    # LaTeX closure: L_perp = L_perp,0 * sqrt(A), valid for any tube geometry.
+    # Legacy stencil is retained only to reproduce older solver diagnostics.
+    "dissipation_model": "area_sqrt",  # or "original_stencil"
+    "print_physical_diagnostics": False,  # base scales and maximum vA (initial/final)
+    "require_run_parameters": True,  # do not silently guess B, D, THETA, etc.
 
     # ========================================================================
     # 5. UNITS AND NORMALIZATION (both modes)
     # ========================================================================
-    "dimensional": True,
-    "rho_ph_kg_m3": 3.0e-4,  # set to the density scale of YOUR run
+    "dimensional": False,
+    # Despite the historical name, this is the LOWER-BOUNDARY density scale,
+    # not the photospheric density. Hydrogen approximation: rho_* = m_p n_i,0.
+    "rho_ph_kg_m3": 1.67262192595e-27 * 2.0e16,
     "mean_molecular_weight": 0.6,
+    # Reference inputs of the present run: used only to check/print normalization.
+    # Set to None to disable the corresponding comparison for a different run.
+    "expected_base_field_G": 40.0,
+    "expected_base_temperature_K": 50_000.0,
+    "expected_correlation_length_km": 50_000.0,
+    "expected_wave_flux_W_m2": 300.0,
+    "reference_check_rtol": 1e-5,
     # None = report mass flow per base cross-section (kg/m²/s).
     # Set actual A(r_in) in m² to report mass flow in kg/s.
     "base_area_m2": None,
@@ -180,6 +194,8 @@ U_STAR_M_S = math.sqrt(1.3271244e20 / R_STAR_M)
 T_STAR_S = R_STAR_M / U_STAR_M_S
 BOLTZMANN_J_K = 1.380649e-23
 ATOMIC_MASS_KG = 1.66053906660e-27
+MU0 = 4e-7 * math.pi
+LIGHT_SPEED_KM_S = 299_792.458
 
 
 @dataclass
@@ -217,7 +233,7 @@ FIELDS = {
     "p_total": FieldSpec("Thermal + wave pressure", r"$p+P_A$", "log", "pressure"),
     "vA": FieldSpec("Alfvén velocity", r"$V_A$", quantity="velocity"),
     "cs": FieldSpec("Sound speed", r"$c_s$", quantity="velocity"),
-    "c_hll": FieldSpec("HLL speed bound", r"$c_{\rm HLL}$", quantity="velocity"),
+    "c_hll": FieldSpec("HLL speed estimate", r"$c_{\rm HLL}$", quantity="velocity"),
     "mach_s": FieldSpec("Sonic Mach number", r"$M_s=|u|/c_s$"),
     "mach_a": FieldSpec("Alfvénic Mach number", r"$M_A=|u|/V_A$"),
     "entropy": FieldSpec("Entropy proxy", r"$p/\rho^\gamma$", "log", "entropy"),
@@ -248,10 +264,14 @@ INITIAL_LABEL = "Initial profile"
 
 
 def read_parameters(directory: Path) -> dict:
-    defaults = {"GAMMA": 5.0 / 3.0, "THETA": 0.0036, "B": 1.5, "D": 35.0}
+    # Fallback is opt-in and corresponds to the user's current reference case.
+    defaults = {"GAMMA": 5.0 / 3.0, "THETA": 0.003632146086,
+                "B": 1.412525685, "D": 27.828, "OMEGA_0": 0.00007620135148}
     path = directory / "parameters.txt"
     if not path.exists():
-        warnings.warn("parameters.txt not found: using original include.h defaults (GAMMA, THETA, B, D).")
+        if CONFIG["require_run_parameters"]:
+            raise FileNotFoundError(f"Missing {path}; needed for reliable physical diagnostics.")
+        warnings.warn("parameters.txt not found: using reference-case defaults, not verified run coefficients.")
         return dict(defaults, _defaulted_keys=set(defaults))
     pars = defaults.copy()
     missing = set(defaults)
@@ -265,6 +285,11 @@ def read_parameters(directory: Path) -> dict:
             pars[key] = float(val)
         except ValueError:
             pars[key] = val
+    if missing:
+        msg = "Missing coefficients in parameters.txt: " + ", ".join(sorted(missing))
+        if CONFIG["require_run_parameters"]:
+            raise ValueError(msg)
+        warnings.warn(msg + "; using reference-case fallback values.")
     pars["_defaulted_keys"] = missing
     return pars
 
@@ -455,10 +480,10 @@ def field_values(s: Snapshot, field: str, pars: dict) -> np.ndarray:
     if field == "u_plus_va": return u + va
     if field == "u_minus_va": return u - va
     if field in {"gamma_plus", "gamma_minus", "Q_diss"}:
-        # The original visualizer used this finite-volume stencil. The actual
-        # C++ source is not available here: choose area_sqrt only if appropriate.
+        # LaTeX closure: Gamma_pm = D sqrt(w_mp/(A rho)).
+        # Legacy stencil is optional; the C++ implementation is not inferred.
         # Reflection exchanges w+ <-> w- but does not directly heat the gas.
-        model = pars.get("_dissipation_model", "original_stencil")
+        model = pars.get("_dissipation_model", "area_sqrt")
         if model == "original_stencil":
             diss = d * r * c["width"] / c["volume"]
         elif model == "area_sqrt":
@@ -496,7 +521,7 @@ def setup_style(style: str) -> None:
         "xtick.major.width": .8, "ytick.major.width": .8,
         "xtick.minor.width": .6, "ytick.minor.width": .6,
         "axes.unicode_minus": True, "axes.formatter.use_mathtext": True,
-        "axes.formatter.limits": (-3, 4),
+        "axes.formatter.limits": (-3, 4), "axes.formatter.useoffset": False,
         "figure.dpi": 125, "pdf.fonttype": 42, "ps.fonttype": 42,
         "svg.fonttype": "none", "legend.frameon": False,
         "legend.fontsize": size-1, "legend.handlelength": 3.2,
@@ -546,7 +571,7 @@ def field_units(field: str, pars: dict, cfg: dict) -> tuple[float, str]:
     base_area = cfg["base_area_m2"]
     units = {
         "area": (1.0, "dimensionless") if base_area is None else (float(base_area), r"m$^2$"),
-        "magnetic": (math.sqrt(4e-7 * math.pi * density) * U_STAR_M_S * 1e4, "G"),
+        "magnetic": (math.sqrt(MU0 * density) * U_STAR_M_S * 1e4, "G"),
         "density": (density, r"kg/m$^3$"),
         "velocity": (U_STAR_M_S / 1000, "km/s"),
         "pressure": (pressure, "Pa"),
@@ -1290,7 +1315,11 @@ def run_summary_table(s: Snapshot, pars: dict, cfg: dict) -> SummaryTable:
                  ("Reference temperature", fmt(temp), "K"),
                  ("Reference velocity", fmt(U_STAR_M_S / 1000), "km/s"),
                  ("Reference time", fmt(T_STAR_S), "s"),
-                 ("Reference magnetic scale", fmt(mag), "G"),
+                 ("Magnetic conversion scale (without b)", fmt(mag), "G"),
+                 ("Magnetic field at base", fmt(abs(float(pars["B"])) * mag), "G"),
+                 ("Alfven speed at base (rho=A=1)", fmt(abs(float(pars["B"])) * U_STAR_M_S / 1000), "km/s"),
+                 ("Correlation length at base", fmt(2 * R_STAR_M / float(pars["D"]) / 1000 if float(pars["D"]) > 0 else math.inf), "km"),
+                 ("Outward wave flux at base (plasma frame)", fmt(float(pars["OMEGA_0"]) * density * U_STAR_M_S**3 * abs(float(pars["B"]))), "W/m^2"),
                  ("Base cross-section", fmt(cfg["base_area_m2"]), "m^2 (user)")]
     return SummaryTable(summary_stem(s) + "_run", "Run parameters and numerical setup",
                         ("Parameter", "Value", "Units / source"), rows,
@@ -1303,7 +1332,7 @@ TABLE_LABELS = {
     "T": "Temperature (T)", "momentum": "Momentum density", "energy": "Total energy density",
     "w_plus": "Outward wave energy", "w_minus": "Inward wave energy", "w_sum": "Total wave energy",
     "wave_ratio": "Wave ratio (w-/w+)", "P_A": "Wave pressure", "p_total": "Total pressure (p+P_A)",
-    "vA": "Alfven speed", "cs": "Sound speed", "c_hll": "HLL speed bound", "mach_s": "Sonic Mach number",
+    "vA": "Alfven speed", "cs": "Sound speed", "c_hll": "HLL speed estimate", "mach_s": "Sonic Mach number",
     "mach_a": "Alfvenic Mach number", "entropy": "Entropy proxy", "mass_flux": "Mass flow / base area",
     "Q_diss": "Turbulent dissipation", "gamma_plus": "Outward damping rate", "gamma_minus": "Inward damping rate",
     "energy_thermal": "Thermal energy density", "energy_kinetic": "Kinetic energy density",
@@ -1391,12 +1420,20 @@ def diagnostic_summary_table(s: Snapshot, pars: dict, cfg: dict) -> SummaryTable
     rows += [("Mass-flow relative spread", fmt(spread), "% of max |A rho u|"),
              ("Minimum A rho u", fmt(flux.min()), "model units"),
              ("Maximum A rho u", fmt(flux.max()), "model units")]
-    for field, label in [("T", "Temperature maximum"), ("u", "Velocity maximum"), ("Q_diss", "Dissipation maximum")]:
+    for field, label in [("T", "Temperature maximum"), ("u", "Velocity maximum"), ("vA", "Alfven speed maximum"), ("Q_diss", "Dissipation maximum")]:
         vals = field_values(s, field, pars)
         valid = np.flatnonzero(np.isfinite(vals))
         if valid.size:
             idx = valid[np.argmax(vals[valid])]
             rows.append((label + " location", fmt(r[idx]), "R_sun"))
+    va = field_values(s, "vA", pars)
+    i = int(np.argmax(va))
+    rows += [("Density at maximum Alfven speed", fmt(s["rho"][i]), "model units"),
+             ("Area at maximum Alfven speed", fmt(s["area"][i]), "model units"),
+             ("Maximum Alfven speed", fmt(va[i]), "model units")]
+    if cfg["table_units"] in {"physical", "both"}:
+        rows += [("Maximum Alfven speed", fmt(va[i] * U_STAR_M_S / 1000), "km/s"),
+                 ("Maximum Alfven speed / c", fmt(va[i] * U_STAR_M_S / 1000 / LIGHT_SPEED_KM_S), "dimensionless")]
     q = field_values(s, "Q_diss", pars)
     integral = float(np.sum(q * s['volume']))
     rows.append(("Integrated wave-energy sink", fmt(integral), "model units"))
@@ -1546,6 +1583,54 @@ def export_if_requested(fig, stem: str, directory: Path, cfg: dict):
         print("[SAVED]", path)
 
 
+def print_physical_diagnostics(data: list[Snapshot], initial: Snapshot | None,
+                               pars: dict, cfg: dict) -> None:
+    """Report actual run normalization and diagnose large speeds without clipping."""
+    rho0 = float(cfg["rho_ph_kg_m3"])
+    phys = dict(cfg, dimensional=True)
+    b = abs(float(pars["B"]))
+    d = float(pars["D"])
+    omega = float(pars["OMEGA_0"])
+    p0 = rho0 * U_STAR_M_S**2
+    temp0, _ = field_units("T", pars, phys)
+    magnetic_scale, _ = field_units("magnetic_field", pars, phys)
+    field0 = b * magnetic_scale
+    va0 = b * U_STAR_M_S / 1000
+    l0 = 2 * R_STAR_M / d / 1000 if d > 0 else math.inf
+    flux0 = omega * p0 * va0 * 1000
+    print("\n===== PHYSICAL NORMALIZATION (lower boundary) =====")
+    print(f"rho_* = {rho0:.10e} kg/m^3; T_* = {temp0:.8g} K")
+    print(f"U_* = {U_STAR_M_S/1000:.8g} km/s; t_* = {T_STAR_S:.8g} s")
+    print(f"p_* = {p0:.8g} Pa; Q_* = {p0/T_STAR_S:.8g} W/m^3")
+    print(f"B_0 = {field0:.8g} G; VA_0 = {va0:.8g} km/s")
+    print(f"L_perp,0 = {l0:.8g} km; S_A,0 = {flux0:.8g} W/m^2 (plasma frame)")
+    print(f"D = {d:.10g}; OMEGA_0 = {omega:.10g}; delta_v+ = {U_STAR_M_S/1000*math.sqrt(omega):.8g} km/s")
+    print(f"Dissipation diagnostic = {pars['_dissipation_model']}")
+    for key, actual in (("expected_base_field_G", field0),
+                        ("expected_base_temperature_K", temp0),
+                        ("expected_correlation_length_km", l0),
+                        ("expected_wave_flux_W_m2", flux0)):
+        expected = cfg.get(key)
+        if expected is not None and not math.isclose(actual, float(expected), rel_tol=float(cfg["reference_check_rtol"]), abs_tol=0.0):
+            warnings.warn(f"{key}: expected {expected}, reconstructed {actual:.8g}; using actual run coefficients, not overriding them.")
+    snaps = ([initial] if initial is not None else []) + [data[-1]]
+    for s in snaps:
+        va_hat = field_values(s, "vA", pars)
+        va_kms = va_hat * U_STAR_M_S / 1000
+        rho_dim = s["rho"] * rho0
+        field_T = field0 * 1e-4 / s["area"]
+        va_direct = field_T / np.sqrt(MU0 * rho_dim) / 1000
+        i = int(np.argmax(va_kms))
+        print(f"\n===== ALFVEN SPEED: {s.filename} =====")
+        print(f"cell index = {i}; r/Rsun = {s['r'][i]:.10g}; height = {(s['r'][i]-1)*R_STAR_M/1000:.8g} km")
+        print(f"A/A_0 = {s['area'][i]:.8e}; rho/rho_* = {s['rho'][i]:.8e}; rho = {rho_dim[i]:.8e} kg/m^3")
+        print(f"B_r = {field_T[i]*1e4:.8e} G; u = {s['u'][i]*U_STAR_M_S/1000:.8g} km/s; T = {s['T'][i]*temp0:.8g} K")
+        print(f"VA_max = {va_hat[i]:.8g} (dimensionless) = {va_kms[i]:.8g} km/s; VA/c = {va_kms[i]/LIGHT_SPEED_KM_S:.8g}")
+        print(f"Direct SI formula: {va_direct[i]:.8g} km/s; conversions agree: {np.allclose(va_direct, va_kms, rtol=1e-12, atol=1e-12)}")
+        if va_kms[i] >= 0.1 * LIGHT_SPEED_KM_S:
+            warnings.warn(f"{s.filename}: VA reaches {va_kms[i]/LIGHT_SPEED_KM_S:.3g} c; check low density and nonrelativistic model validity.")
+
+
 def main() -> None:
     cfg = CONFIG
     mode = str(cfg["mode"]).lower()
@@ -1557,9 +1642,15 @@ def main() -> None:
     check_common_grid(data)
     pars = read_parameters(directory)
     pars["_dissipation_model"] = cfg["dissipation_model"]
+    if pars["_dissipation_model"] not in {"area_sqrt", "original_stencil"}:
+        raise ValueError("Invalid dissipation_model")
+    for key in ("GAMMA", "THETA", "B", "D", "OMEGA_0"):
+        value = float(pars[key])
+        if not math.isfinite(value) or (key == "GAMMA" and value <= 1) or (key == "THETA" and value <= 0) or (key in {"D", "OMEGA_0"} and value < 0) or (key == "B" and value == 0):
+            raise ValueError(f"Invalid run coefficient {key} = {value}")
     if cfg["base_area_m2"] is not None and (not math.isfinite(float(cfg["base_area_m2"])) or float(cfg["base_area_m2"]) <= 0):
         raise ValueError("base_area_m2 must be positive or None")
-    if cfg["dimensional"] or (cfg["make_summary_tables"] and cfg["table_units"] in {"physical", "both"}):
+    if cfg["dimensional"] or cfg["print_physical_diagnostics"] or (cfg["make_summary_tables"] and cfg["table_units"] in {"physical", "both"}):
         for name, value in (("rho_ph_kg_m3", cfg["rho_ph_kg_m3"]),
                             ("mean_molecular_weight", cfg["mean_molecular_weight"]),
                             ("THETA", pars["THETA"])):
@@ -1577,6 +1668,8 @@ def main() -> None:
     print("[INFO] Plotting:", ", ".join(time_label(s, cfg).replace("$", "") for s in selected))
     print("[INFO] Profiles:", len(data[0]["r"]), "physical cells")
     print("[INFO] Plot export:", cfg["save_figures"], "| Table export:", cfg["save_tables"] and cfg["make_summary_tables"])
+    if cfg["print_physical_diagnostics"]:
+        print_physical_diagnostics(data, initial, pars, cfg)
     figures = []
 
     initial_1d = initial if cfg["show_initial_profiles"] else None
@@ -1639,3 +1732,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
