@@ -23,6 +23,12 @@ be reconstructed from the geometry parameters or interpolated from saved areas.
 """
 from __future__ import annotations
 
+# MAIN SWITCH: choose exactly one mode.
+MODE = "ВИДЕО"  # "КАРТИНКИ" or "ВИДЕО"
+BASE_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\18.12\run34"
+
+
+
 from dataclasses import dataclass
 from pathlib import Path
 import math
@@ -34,17 +40,22 @@ import matplotlib.pyplot as plt
 from matplotlib import colors as mcolors
 from matplotlib import ticker
 from matplotlib.lines import Line2D
+from matplotlib.patches import Rectangle, Patch
+from matplotlib import patheffects
+from matplotlib.font_manager import FontProperties
+from matplotlib.textpath import TextPath
 
 
 # ============================================================================
 # SETTINGS — CHANGE THESE VALUES
 # ============================================================================
+# PICTURES SETTINGS — ignored in video mode except shared physical defaults.
 CONFIG = {
     # ========================================================================
     # 1. MAIN SWITCH AND INPUT FILES
     # ========================================================================
     "mode": "1d",  # "1d", "2d", or "both"
-    "base_path": r"F:\Yandex.Disk\Results\AWSoM1D-cloud\run18",
+    "base_path": BASE_PATH,
     # EXPORT — shared destination for all plots and tables. Relative paths
     # are resolved against the input directory; use an absolute path if needed.
     "output_folder": "figures",  # None or "" = directly beside results
@@ -138,7 +149,7 @@ CONFIG = {
     # ========================================================================
     # 5. UNITS AND NORMALIZATION (both modes)
     # ========================================================================
-    "dimensional": False,
+    "dimensional": True,
     # Despite the historical name, this is the LOWER-BOUNDARY density scale,
     # not the photospheric density. Hydrogen approximation: rho_* = m_p n_i,0.
     "rho_ph_kg_m3": 1.67262192595e-27 * 2.0e16,
@@ -148,7 +159,7 @@ CONFIG = {
     "expected_base_field_G": 40.0,
     "expected_base_temperature_K": 50_000.0,
     "expected_correlation_length_km": 50_000.0,
-    "expected_wave_flux_W_m2": 300.0,
+    "expected_wave_flux_W_m2": 300000.0,
     "reference_check_rtol": 1e-5,
     # None = report mass flow per base cross-section (kg/m²/s).
     # Set actual A(r_in) in m² to report mass flow in kg/s.
@@ -174,7 +185,58 @@ CONFIG = {
     "show_panel_letters": True,
     "monochrome_maps": False,  # True: grayscale color maps, with colorbars retained
     "evolution_cmap": "cividis",
+
+    # ========================================================================
+    # 7. SOLAR ATMOSPHERE — reference regions on all spatial plots
+    # ========================================================================
+    "show_atmosphere_regions": True,  # False = original plots, no region markings
+    "atmosphere_show_labels": True,  # region names in ONE shared figure legend only
+    "atmosphere_show_boundaries": True,
+    "atmosphere_alpha": 0.32,  # background fill on 1D plots (0..1)
+    "atmosphere_label_font_size": 9.5,  # combined legend font size, in points
+    "atmosphere_boundary_color": "#303030",
+    "atmosphere_boundary_linewidth": 1.25,  # points
+    "atmosphere_strip_fraction": 0.045,  # solid color strip as fraction of axes height
+    "atmosphere_legend_columns": 4,  # maximum; reduced automatically on narrow figures
+    # Physical height (km above the photospheric reference) represented by r=1.
+    # 0 preserves the original axis convention. If r=1 is an approximate upper-
+    # chromosphere base, set its assumed physical height here (e.g. 1800).
+    # This offset affects ONLY the atmospheric overlay, not data or axis labels.
+    "atmosphere_height_offset_km": 0.0,
+    # Each entry: (label, start height [km], end height [km], color).
+    # None as end means no prescribed outer boundary. All heights and
+    # coronal subdivisions are illustrative reference values, not universal.
+    "atmosphere_regions_km": [
+        ("Photosphere",          0.0,    500.0, "#E9B949"),
+        ("Chromosphere",       500.0,   2000.0, "#E17C46"),
+        ("Transition region", 2000.0,   2500.0, "#20A18D"),
+        ("Lower corona",      2500.0,  69570.0, "#6B9DD1"),
+        ("Middle corona",    69570.0, 695700.0, "#507CB5"),
+        ("Outer corona",    695700.0,     None, "#365A91"),
+    ],
 }
+
+# VIDEO SETTINGS — ignored in pictures mode.
+VIDEO_PLOT = {
+    'dimensional': True,
+    'x_coordinate': 'height',
+    'x_scale': 'log',
+    'x_limits': None,  # model units, as in the original visualizer
+    'show_initial_profiles': True,
+    'style': 'color',
+    'dashboard_fields': ['rho', 'u', 'T', 'p', 'vA', 'mach_s'],
+    'y_scale_overrides': {},
+}
+VIDEO = {
+    'filename': 'solar_wind_animation.mp4',
+    'fps': 20,
+    'dpi': 120,
+    'frame_stride': 1,  # 1 = every snapshot; 2 = every second snapshot
+    'columns': 2,
+    'y_limits': {},  # display units, e.g. {'u': (0, 1500)}
+    'ffmpeg_path': None,  # optional full path to ffmpeg.exe
+}
+
 
 
 # ============================================================================
@@ -597,6 +659,152 @@ def distance_factor(cfg: dict) -> float:
     return R_STAR_M / 1000 if cfg["dimensional"] else 1.0
 
 
+def atmosphere_regions(cfg: dict) -> list[tuple[str, float, float, str]]:
+    """Validate the editable reference intervals; gaps are allowed, overlaps are not."""
+    offset = float(cfg["atmosphere_height_offset_km"])
+    alpha = float(cfg["atmosphere_alpha"])
+    font_size = float(cfg["atmosphere_label_font_size"])
+    if not math.isfinite(offset) or not 0 <= alpha <= 1:
+        raise ValueError("Invalid atmosphere height offset or alpha (expected 0..1).")
+    if not math.isfinite(font_size) or font_size <= 0:
+        raise ValueError("atmosphere_label_font_size must be positive.")
+    linewidth = float(cfg["atmosphere_boundary_linewidth"])
+    strip = float(cfg["atmosphere_strip_fraction"])
+    if not math.isfinite(linewidth) or linewidth <= 0 or not 0 <= strip <= 1:
+        raise ValueError("Invalid atmosphere boundary linewidth or strip fraction.")
+    if not mcolors.is_color_like(cfg["atmosphere_boundary_color"]):
+        raise ValueError("Invalid atmosphere_boundary_color.")
+    if int(cfg["atmosphere_legend_columns"]) < 1:
+        raise ValueError("atmosphere_legend_columns must be positive.")
+    regions = []
+    for name, start, end, color in cfg["atmosphere_regions_km"]:
+        start = float(start)
+        end = math.inf if end is None else float(end)
+        if not math.isfinite(start) or not start < end or not mcolors.is_color_like(color):
+            raise ValueError(f"Invalid atmosphere region: {name!r}, {start}, {end}, {color!r}")
+        regions.append((str(name), start, end, color))
+    regions.sort(key=lambda region: region[1])
+    for left, right in zip(regions, regions[1:]):
+        if left[2] > right[1]:
+            raise ValueError(f"Overlapping atmosphere regions: {left[0]!r}, {right[0]!r}")
+    return regions
+
+
+def atmosphere_x(height_km: float, cfg: dict, coordinate: str) -> float:
+    """Map a physical reference height to the existing plotted coordinate."""
+    h = (height_km - float(cfg["atmosphere_height_offset_km"])) / (R_STAR_M / 1000)
+    if coordinate == "r":
+        h += 1.0
+    elif coordinate != "height":
+        raise ValueError(f"Unknown atmospheric overlay coordinate: {coordinate!r}")
+    return h * distance_factor(cfg)
+
+
+def draw_atmosphere_regions(ax, cfg: dict, *, coordinate: str, is_map=False):
+    """Draw true-height regions without changing the existing data limits.
+
+    On color maps only a solid top strip and boundary lines are drawn; field
+    colors and normalization are left intact. No region text is drawn on axes.
+    The visible regions are recorded for the single, figure-level legend.
+    """
+    ax._atmosphere_visible_regions = []
+    if not cfg["show_atmosphere_regions"]:
+        return
+    xmin, xmax = sorted(ax.get_xlim())
+    if not xmin < xmax:
+        return
+    transform = ax.get_xaxis_transform()
+
+    def band(lo, hi, y, height, color, alpha, zorder):
+        if height <= 0 or alpha <= 0:
+            return
+        patch = Rectangle((lo, y), hi-lo, height, transform=transform,
+                          facecolor=color, edgecolor="none", alpha=alpha,
+                          zorder=zorder, clip_on=True)
+        ax.add_artist(patch)
+        patch.set_clip_path(ax.patch)
+
+    boundaries = set()
+    strip = float(cfg["atmosphere_strip_fraction"])
+    for name, start, end, color in atmosphere_regions(cfg):
+        left = atmosphere_x(start, cfg, coordinate)
+        right = atmosphere_x(end, cfg, coordinate)
+        lo, hi = max(xmin, left), min(xmax, right)
+        if not lo < hi:
+            continue
+        if not is_map:
+            band(lo, hi, 0., 1., color, float(cfg["atmosphere_alpha"]), .1)
+        band(lo, hi, 1.-strip, strip, color, 1., 8 if is_map else 2.6)
+        ax._atmosphere_visible_regions.append((name, start, end, color))
+        for boundary in (left, right):
+            if xmin < boundary < xmax and math.isfinite(boundary):
+                boundaries.add(boundary)
+    if cfg["atmosphere_show_boundaries"]:
+        lw = float(cfg["atmosphere_boundary_linewidth"])
+        for boundary in sorted(boundaries):
+            line = Line2D([boundary, boundary], [0, 1], transform=transform,
+                          color=cfg["atmosphere_boundary_color"], linewidth=lw,
+                          linestyle=(0, (5, 2.5)), alpha=1.,
+                          zorder=9 if is_map else 2.8, clip_on=True)
+            if is_map:
+                # Contrast on both dark and bright field colors, without
+                # tinting the quantitative map itself.
+                line.set_path_effects([patheffects.Stroke(linewidth=lw+1.4, foreground="white"),
+                                       patheffects.Normal()])
+            ax.add_artist(line)
+            line.set_clip_path(ax.patch)
+
+
+def atmosphere_legend_entries(fig, cfg: dict):
+    """Union of regions visible on any panel, in physical-height order."""
+    if not cfg["show_atmosphere_regions"] or not cfg["atmosphere_show_labels"]:
+        return [], []
+    visible = {(name, start, end) for ax in fig.axes if ax.get_visible()
+               for name, start, end, _ in getattr(ax, "_atmosphere_visible_regions", [])}
+    handles, labels = [], []
+    for name, start, end, color in atmosphere_regions(cfg):
+        if (name, start, end) in visible:
+            # The solid legend swatch matches the solid strip, not the tint.
+            handles.append(Patch(facecolor=color, edgecolor="#444444", linewidth=.65))
+            labels.append(" ".join(name.splitlines()))
+    return handles, labels
+
+
+def combined_legend_spec(fig, cfg: dict, handles=(), labels=()):
+    """One legend for curve styles and atmosphere colors; reserve its height."""
+    region_handles, region_labels = atmosphere_legend_entries(fig, cfg)
+    handles, labels = list(handles)+region_handles, list(labels)+region_labels
+    if not labels:
+        return handles, labels, {}, 0.
+    if not region_labels:
+        ncol = min(len(labels), 4)
+        opts = dict(ncol=ncol, columnspacing=1.6, handletextpad=.6)
+        return handles, labels, opts, .27*math.ceil(len(labels)/ncol)+.17
+    fontsize = float(cfg["atmosphere_label_font_size"])
+    prop = FontProperties(family=plt.rcParams["font.family"], size=fontsize)
+    widths = [max(0., TextPath((0, 0), label, prop=prop).get_extents().width)
+              + 3.7*fontsize for label in labels]
+    # Matplotlib fills legend columns in column-major order. Select the most
+    # compact column count that still fits the available figure width.
+    available = fig.get_figwidth()*72*.94
+    ncol = min(len(labels), int(cfg["atmosphere_legend_columns"]))
+    while ncol > 1:
+        columns = np.array_split(widths, ncol)
+        if sum(max(col) for col in columns) + (ncol-1)*fontsize <= available:
+            break
+        ncol -= 1
+    opts = dict(ncol=ncol, fontsize=fontsize, handlelength=2.3,
+                columnspacing=1.15, handletextpad=.55, labelspacing=.6)
+    height = max(.27, 1.85*fontsize/72)*math.ceil(len(labels)/ncol)+.17
+    return handles, labels, opts, height
+
+
+def add_combined_legend(fig, spec, *, y):
+    handles, labels, opts, _ = spec
+    if labels:
+        fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(.5, y), **opts)
+
+
 def time_factor(cfg: dict) -> float:
     return T_STAR_S / 3600 if cfg["dimensional"] else 1.0
 
@@ -726,6 +934,7 @@ def draw_curves(ax, snaps: list[Snapshot], field: str, pars: dict,
                     ha="right", va="bottom", fontsize=8, color="#555555", xytext=(0, 3),
                     textcoords="offset points")
     prettify_axes(ax, cfg, yscale=yscale, xlabel=x_label if xlabel else None)
+    draw_atmosphere_regions(ax, cfg, coordinate=cfg["x_coordinate"])
 
 
 def figure_footer(fig, text: str, y=.023):
@@ -733,14 +942,13 @@ def figure_footer(fig, text: str, y=.023):
         fig.text(.5, y, text, color=MUTED, fontsize=8, va="bottom", ha="center")
 
 
-def snapshot_legend(fig, snaps: list[Snapshot], colors: list[str], cfg: dict, y=.02, *, initial: Snapshot | None = None):
+def snapshot_legend_entries(snaps: list[Snapshot], colors: list[str], cfg: dict, *, initial: Snapshot | None = None):
     handles = [Line2D([], [], color=c, **curve_style(len(snaps)-1-i, len(snaps), cfg)) for i,c in enumerate(colors)]
     labels = [time_label(s, cfg) for s in snaps]
     if initial is not None:
         handles.append(Line2D([], [], **curve_style(0, 1, cfg, initial=True)))
         labels.append(INITIAL_LABEL)
-    fig.legend(handles, labels, loc="lower center", bbox_to_anchor=(.5, y),
-               ncol=min(len(labels), 4), columnspacing=1.6, handletextpad=.6)
+    return handles, labels
 
 
 def draw_dashboard(fields: list[str], snaps: list[Snapshot], pars: dict,
@@ -764,8 +972,13 @@ def draw_dashboard(fields: list[str], snaps: list[Snapshot], pars: dict,
         panel_title(ax, FIELDS[field].title, j if len(fields)>1 else None, cfg)
     for ax in list(axes.flat)[len(fields):]:
         ax.set_visible(False)
+    legend = combined_legend_spec(fig, cfg, *snapshot_legend_entries(snaps, colors, cfg, initial=initial))
+    legend_h = legend[3]
+    height = h*nrow+legend_h+header_h+note_h
+    fig.set_size_inches(w*ncol, height)
+    fig.subplots_adjust(top=1-header_h/height, bottom=(legend_h+note_h+.55)/height)
     add_header(fig, headline, description(pars, snaps, cfg), pars)
-    snapshot_legend(fig, snaps, colors, cfg, y=(note_h+.03)/height, initial=initial)
+    add_combined_legend(fig, legend, y=(note_h+.03)/height)
     figure_footer(fig, "Saved cell-centre values; no spatial smoothing.", y=.03/height)
     return fig, filename
 
@@ -781,9 +994,14 @@ def draw_separate(field: str, snaps: list[Snapshot], pars: dict, cfg: dict, *, i
     colors=snapshot_colors(len(snaps))
     draw_curves(ax,snaps,field,pars,cfg,colors,initial=initial,xlabel=True)
     if cfg["show_figure_header"]:
-        ax.set_title("")
+        ax.set_title("", loc="left")
+    legend = combined_legend_spec(fig, cfg, *snapshot_legend_entries(snaps, colors, cfg, initial=initial))
+    legend_h = legend[3]
+    height = h+legend_h+header_h+note_h
+    fig.set_size_inches(w, height)
+    fig.subplots_adjust(top=1-header_h/height, bottom=(legend_h+note_h+.55)/height)
     add_header(fig,FIELDS[field].title,description(pars,snaps,cfg),pars)
-    snapshot_legend(fig,snaps,colors,cfg,y=(note_h+.03)/height,initial=initial)
+    add_combined_legend(fig, legend, y=(note_h+.03)/height)
     figure_footer(fig,"Saved cell-centre values.",y=.03/height)
     return fig,f"profile_{field}"
 
@@ -815,11 +1033,20 @@ def draw_speed_comparison(fields: list[str], snap: Snapshot, pars: dict, cfg: di
     if not cfg["show_figure_header"]:
         panel_title(ax,"Characteristic velocities",cfg=cfg)
     prettify_axes(ax,cfg,xlabel=xlabel)
+    draw_atmosphere_regions(ax, cfg, coordinate=cfg["x_coordinate"])
     handles,labels=ax.get_legend_handles_labels()
     if initial is not None and fields:
         handles.append(Line2D([],[],color="#929292",lw=1.4))
         labels.append("Initial profiles (gray)")
-    ax.legend(handles,labels,loc="best",labelspacing=.5)
+    if atmosphere_legend_entries(fig, cfg)[0]:
+        legend = combined_legend_spec(fig, cfg, handles, labels)
+        legend_h = legend[3]
+        height = h+header_h+note_h+legend_h
+        fig.set_size_inches(w, height)
+        fig.subplots_adjust(top=1-header_h/height, bottom=(.58+note_h+legend_h)/height)
+        add_combined_legend(fig, legend, y=(note_h+.03)/height)
+    else:
+        ax.legend(handles, labels, loc="best", labelspacing=.5)
     add_header(fig,"Characteristic velocities",time_label(snap,cfg)+"; "+description(pars,[snap],cfg),pars)
     figure_footer(fig,"Acoustic and Alfvén speeds are local diagnostics, not exact system eigenvalues.",y=.04/height)
     return fig,"velocity_scales"
@@ -894,11 +1121,23 @@ def draw_evolution(field: str, data: list[Snapshot], pars: dict, cfg: dict):
             ax.grid(False, which="minor")
     else:
         ax.grid(False)
+    draw_atmosphere_regions(ax, cfg, coordinate=cfg["x_coordinate"], is_map=True)
     cb_ax = fig.add_axes((.855, .19, .019, .58))
     cb = fig.colorbar(mesh, cax=cb_ax)
     cb.set_label(ylabel, labelpad=12)
     cb.outline.set_linewidth(.8)
     cb.ax.tick_params(labelsize=9)
+    legend = combined_legend_spec(fig, cfg)
+    if legend[3]:
+        # Preserve the original axes sizes, adding a dedicated lower legend area.
+        w, old_height = fig.get_size_inches()
+        height = old_height + legend[3]
+        fig.set_size_inches(w, height)
+        for panel in (ax, cb_ax):
+            x0, y0, pw, ph = panel.get_position().bounds
+            panel.set_position((x0, (y0*old_height+legend[3])/height, pw, ph*old_height/height))
+        note_h = .28 if cfg["show_figure_notes"] else 0.
+        add_combined_legend(fig, legend, y=(note_h+.03)/height)
     add_header(fig, f"Evolution of {spec.title.lower()}", description(pars, data, cfg), pars)
     figure_footer(fig, "Space–time visualization of 1D snapshots  •  No additional spatial dimensions")
     return fig, f"evolution_{field}"
@@ -1171,6 +1410,7 @@ def draw_tube_panel(ax, s: Snapshot, field: str, pars: dict, cfg: dict,
         ax.grid(False)
     ax.tick_params(which="both", top=True, right=True, direction="in")
     ax.minorticks_on()
+    draw_atmosphere_regions(ax, cfg, coordinate=cfg["tube_x_coordinate"], is_map=True)
 
 
 def draw_tube_maps(s: Snapshot, fields: list[str], pars: dict, cfg: dict,
@@ -1202,6 +1442,15 @@ def draw_tube_maps(s: Snapshot, fields: list[str], pars: dict, cfg: dict,
             fig.suptitle(f"Magnetic flux tube; {title}\n"
                          "1D cell values, uniform across each cross-section; " + geometry_note,
                          fontsize=cfg["font_size"]+1, fontweight="normal")
+        legend = combined_legend_spec(fig, cfg)
+        if legend[3]:
+            w_fig, old_height = fig.get_size_inches()
+            height = old_height + legend[3]
+            fig.set_size_inches(w_fig, height)
+            # Constrained layout manages the panels and colorbars above this band.
+            bottom = legend[3]/height
+            fig.get_layout_engine().set(rect=(0., bottom, 1., 1.-bottom))
+            add_combined_legend(fig, legend, y=.03/height)
         # Include the source filename to keep different times from overwriting one another.
         stem = Path(s.filename).name.replace(".", "_")
         prefix = "tube_initial" if initial else f"tube_{stem}"
@@ -1631,13 +1880,15 @@ def print_physical_diagnostics(data: list[Snapshot], initial: Snapshot | None,
             warnings.warn(f"{s.filename}: VA reaches {va_kms[i]/LIGHT_SPEED_KM_S:.3g} c; check low density and nonrelativistic model validity.")
 
 
-def main() -> None:
+def main_pictures() -> None:
     cfg = CONFIG
     mode = str(cfg["mode"]).lower()
     if mode not in {"1d", "2d", "both"}:
         raise ValueError("mode must be '1d', '2d' or 'both'")
     make_1d, make_2d = mode in {"1d", "both"}, mode in {"2d", "both"}
     setup_style(cfg["style"])
+    if cfg["show_atmosphere_regions"]:
+        atmosphere_regions(cfg)
     directory, data = collect_snapshots(Path(cfg["base_path"]), cfg["data_file"])
     check_common_grid(data)
     pars = read_parameters(directory)
@@ -1730,7 +1981,144 @@ def main() -> None:
         plt.close("all")
 
 
+
+def main_video():
+    from matplotlib.animation import FFMpegWriter
+    cfg = dict(CONFIG, **VIDEO_PLOT)
+    directory = Path(cfg['base_path'])
+    if not directory.is_dir():
+        raise FileNotFoundError(directory)
+    if VIDEO['ffmpeg_path']:
+        plt.rcParams['animation.ffmpeg_path'] = VIDEO['ffmpeg_path']
+    if not FFMpegWriter.isAvailable():
+        try:
+            import imageio_ffmpeg
+            plt.rcParams['animation.ffmpeg_path'] = imageio_ffmpeg.get_ffmpeg_exe()
+        except ImportError:
+            raise RuntimeError('Install FFmpeg or run: pip install imageio-ffmpeg')
+    if not FFMpegWriter.isAvailable():
+        raise RuntimeError('FFmpeg executable not found')
+    setup_style(cfg['style'])
+    pars = read_parameters(directory)
+    pars['_dissipation_model'] = cfg['dissipation_model']
+    records = []
+    for path in directory.glob('results_*'):
+        if not path.is_file():
+            continue
+        with path.open('rb') as f:
+            raw = f.read(HEADER.size)
+        if len(raw) < HEADER.size or raw[:8] != MAGIC:
+            raise ValueError(f'Invalid binary snapshot: {path}')
+        magic, version, ncols, ncells, step, t, eta = HEADER.unpack(raw)
+        if version != VERSION or ncols != len(COLUMNS) or not math.isfinite(t):
+            raise ValueError(f'Invalid snapshot header: {path}')
+        records.append((t, step, path))
+    records.sort(key=lambda rec: (rec[0], rec[1], rec[2].name))
+    if not records:
+        raise FileNotFoundError(f'No results_* snapshots in {directory}')
+    stride = int(VIDEO['frame_stride'])
+    if stride < 1 or VIDEO['fps'] <= 0:
+        raise ValueError('frame_stride and fps must be positive')
+    selected = records[::stride]
+    if selected[-1] != records[-1]:
+        selected.append(records[-1])
+    fields = cfg['dashboard_fields']
+    if not fields or len(set(fields)) != len(fields):
+        raise ValueError('Choose a nonempty list of distinct fields')
+    first = read_binary(selected[0][2])
+    initial_path = directory / 'initial_conditions.txt'
+    initial = read_text(initial_path) if cfg['show_initial_profiles'] and initial_path.is_file() else None
+    x, xlabel = x_axis(first, cfg)
+    bounds = {field: [math.inf, -math.inf] for field in fields}
+    factors = {field: field_units(field, pars, cfg) for field in fields}
+    def values(s, field):
+        y = np.asarray(field_values(s, field, pars), dtype=float) * factors[field][0]
+        valid = np.isfinite(y)
+        if scale_for(field, cfg) == 'log':
+            valid &= y > 0
+        return np.where(valid, y, np.nan)
+    def scan(s):
+        check_common_grid([first, s])
+        for field in fields:
+            y = values(s, field)
+            valid = np.isfinite(y)
+            if cfg['x_limits'] is not None:
+                lo, hi = cfg['x_limits']
+                if lo is not None: valid &= x >= lo * distance_factor(cfg)
+                if hi is not None: valid &= x <= hi * distance_factor(cfg)
+            if valid.any():
+                bounds[field][0] = min(bounds[field][0], float(y[valid].min()))
+                bounds[field][1] = max(bounds[field][1], float(y[valid].max()))
+    print(f'[INFO] {len(records)} snapshots; {len(selected)} video frames')
+    for i, (_, _, path) in enumerate(selected, 1):
+        scan(read_binary(path))
+        if i % 100 == 0 or i == len(selected): print(f'[SCAN] {i}/{len(selected)}', flush=True)
+    if initial is not None: scan(initial)
+    ncol = min(len(fields), max(1, int(VIDEO['columns'])))
+    nrow = math.ceil(len(fields)/ncol)
+    fig, axes = plt.subplots(nrow, ncol, figsize=(5.4*ncol, 3.25*nrow+0.8), squeeze=False)
+    fig.subplots_adjust(left=.11, right=.97, top=.88, bottom=.10, wspace=.34, hspace=.48)
+    lines = {}
+    for j, field in enumerate(fields):
+        ax = axes.flat[j]
+        scale = scale_for(field, cfg)
+        if initial is not None:
+            ax.plot(x, values(initial, field), color=INITIAL_COLOR, ls='--', lw=1.1, label='Initial profile')
+        line, = ax.plot(x, values(first, field), color=FIELD_COLORS[j % len(FIELD_COLORS)] if cfg['style']=='color' else 'black', lw=cfg['line_width'], label='Current profile')
+        lines[field] = line
+        ax.set_ylabel(factors[field][1])
+        panel_title(ax, FIELDS[field].title, j, cfg)
+        prettify_axes(ax, cfg, yscale=scale, xlabel=xlabel)
+        lo, hi = bounds[field]
+        if field in VIDEO['y_limits']:
+            lo, hi = VIDEO['y_limits'][field]
+        elif not math.isfinite(lo):
+            lo, hi = (1e-12, 1.) if scale == 'log' else (-1., 1.)
+        elif scale == 'log':
+            pad = max(.05, .05*(math.log10(hi)-math.log10(lo)))
+            lo, hi = 10**(math.log10(lo)-pad), 10**(math.log10(hi)+pad)
+        else:
+            pad = .06*(hi-lo) if hi > lo else max(abs(lo)*.06, 1e-12)
+            lo, hi = lo-pad, hi+pad
+        if cfg['annotate_mach_one'] and field in {'mach_s','mach_a'}:
+            ax.axhline(1., color='gray', ls=':', lw=.9)
+        ax.set_ylim(lo, hi)
+        ax.set_autoscale_on(False)
+        draw_atmosphere_regions(ax, cfg, coordinate=cfg['x_coordinate'])
+    for ax in list(axes.flat)[len(fields):]: ax.set_visible(False)
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    legend = combined_legend_spec(fig, cfg, handles, labels)
+    add_combined_legend(fig, legend, y=.005)
+    title = fig.suptitle('', fontsize=13)
+    output = output_directory(directory, dict(cfg, output_folder='figures')) / VIDEO['filename']
+    temporary = output.with_name(output.stem + '.partial.mp4')
+    writer = FFMpegWriter(fps=VIDEO['fps'], codec='libx264', extra_args=['-pix_fmt','yuv420p','-crf','18','-movflags','+faststart'])
+    try:
+        with writer.saving(fig, str(temporary), VIDEO['dpi']):
+            for i, (_, _, path) in enumerate(selected, 1):
+                s = read_binary(path)
+                check_common_grid([first, s])
+                for field, line in lines.items(): line.set_ydata(values(s, field))
+                title.set_text(f'Solar wind evolution | t = {s.time*T_STAR_S/3600:.5g} h | t* = {s.time:.6g}\nStep {s.step} | Frame {i}/{len(selected)}')
+                writer.grab_frame()
+                if i % 10 == 0 or i == len(selected): print(f'[VIDEO] {i}/{len(selected)}', flush=True)
+        temporary.replace(output)
+    finally:
+        plt.close(fig)
+    print(f'[SAVED] {output}')
+    print(f'[INFO] Duration: {len(selected)/VIDEO["fps"]:.2f} s')
+
+
+
+def main():
+    mode = MODE.strip().upper()
+    if mode == "КАРТИНКИ":
+        main_pictures()
+    elif mode == "ВИДЕО":
+        main_video()
+    else:
+        raise ValueError('MODE must be "КАРТИНКИ" or "ВИДЕО"')
+
+
 if __name__ == "__main__":
     main()
-
-
