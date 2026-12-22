@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 """
-VisualSolarWind.py — 1D profiles and 2D flux-tube maps for AWSoM1D.
+VisualSolarWind.py - 1D profiles and 2D flux-tube maps for AWSoM1D.
 
-Only NumPy and Matplotlib are required:
+For pictures and comparison:
     pip install numpy matplotlib
+For video, install FFmpeg or run: pip install imageio-ffmpeg
 
 Reads the program's exact output formats:
-  * results.txt — final text profile, 14 columns;
-  * initial_conditions.txt — optional initial profile in the same text format;
-  * results_<time> — binary snapshots, AWS1DOUT v2 (48-byte header);
-  * parameters.txt — dimensionless model parameters;
-  * convergence.txt — optional solver convergence log.
+  * results.txt - final text profile, 14 columns;
+  * initial_conditions.txt - optional initial profile in the same text format;
+  * results_<time> - binary snapshots, AWS1DOUT v2 (48-byte header);
+  * parameters.txt - dimensionless model parameters;
+  * convergence.txt - optional solver convergence log.
 
 Plots and summary tables have independent export switches in CONFIG.
 Tables use the same numerical data and normalization as the plots.
@@ -24,10 +25,78 @@ be reconstructed from the geometry parameters or interpolated from saved areas.
 from __future__ import annotations
 
 # MAIN SWITCH: choose exactly one mode.
-MODE = "ВИДЕО"  # "КАРТИНКИ" or "ВИДЕО"
-BASE_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\18.12\run34"
+MODE = "PICTURES"  # PICTURES, VIDEO, or COMPARE
 
+# PICTURES and VIDEO use this directory.
+BASE_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\22.12\Analyze\D_20_omega_change\run57"
 
+# COMPARE uses independent paths. Paths may also point to individual files.
+FIRST_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\18.12\run37"
+SECOND_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\18.12\run39"
+LABELS = ["Solution HLL", "Solution HLLC"]
+DATA_FILES = ["results.txt", "results.txt"]
+# Independent physical normalization for each run.
+RUN_OVERRIDES = [{}, {}]
+
+# Relative output paths start in the first run directory.
+# signed: second - first
+# absolute: abs(second - first)
+# relative_percent: 100 * (second - first) / abs(first), skipping zero denominators
+# For different grids, sample the second profile at the first grid's centers
+# within the overlap. This is linear interpolation, not conservative remapping.
+COMPARE_CONFIG = {
+    'output_folder': 'figures/comparison',
+    'save_figures': True,
+    'make_difference_plots': True,
+    'difference_mode': 'signed',  # signed, absolute, relative_percent
+
+    'save_formats': ['pdf'],
+    'save_dpi': 400,
+    'show_figures': True,
+    'show_initial_profiles': False,
+    'make_dashboard': True,
+    'dashboard_fields': ['rho', 'u', 'T', 'p', 'vA', 'mach_s'],
+    'make_turbulence_dashboard': False,
+    'turbulence_fields': ['w_plus', 'w_minus', 'wave_ratio', 'Q_diss'],
+    'separate_fields': [],
+    'make_speed_comparison': True,
+    'speed_fields': ['u', 'vA', 'cs'],
+    'x_coordinate': 'height',
+    'x_scale': 'log',
+    'x_limits': None,
+    'y_scale_overrides': {},
+    'annotate_mach_one': True,
+    'dissipation_model': 'area_sqrt',
+    'require_run_parameters': True,
+    'dimensional': False,
+    'rho_ph_kg_m3': 1.67262192595e-27 * 2e+16,
+    'mean_molecular_weight': 0.6,
+    'base_area_m2': None,
+    'style': 'paper',
+    'show_grid': True,
+    'grid_minor': False,
+    'grid_color_major': '#8aa6b8',
+    'grid_color_minor': '#d7e3ea',
+    'grid_alpha_major': 0.85,
+    'grid_alpha_minor': 0.65,
+    'line_width': 1.65,
+    'font_size': 10.5,
+    'panel_size': (4.65, 3.15),
+    'show_plot_titles': True,
+    'show_figure_header': True,
+    'show_panel_letters': True,
+    'show_atmosphere_regions': True,
+    'atmosphere_show_labels': True,
+    'atmosphere_show_boundaries': True,
+    'atmosphere_alpha': 0.32,
+    'atmosphere_label_font_size': 9.5,
+    'atmosphere_boundary_color': '#303030',
+    'atmosphere_boundary_linewidth': 1.25,
+    'atmosphere_strip_fraction': 0.045,
+    'atmosphere_legend_columns': 4,
+    'atmosphere_height_offset_km': 0.0,
+    'atmosphere_regions_km': [('Photosphere', 0.0, 500.0, '#E9B949'), ('Chromosphere', 500.0, 2000.0, '#E17C46'), ('Transition region', 2000.0, 2500.0, '#20A18D'), ('Lower corona', 2500.0, 69570.0, '#6B9DD1'), ('Middle corona', 69570.0, 695700.0, '#507CB5'), ('Outer corona', 695700.0, None, '#365A91')],
+}
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,16 +116,16 @@ from matplotlib.textpath import TextPath
 
 
 # ============================================================================
-# SETTINGS — CHANGE THESE VALUES
+# SETTINGS - CHANGE THESE VALUES
 # ============================================================================
-# PICTURES SETTINGS — ignored in video mode except shared physical defaults.
-CONFIG = {
+# PICTURES settings. VIDEO inherits defaults and applies VIDEO_PLOT overrides.
+PICTURE_CONFIG = {
     # ========================================================================
     # 1. MAIN SWITCH AND INPUT FILES
     # ========================================================================
     "mode": "1d",  # "1d", "2d", or "both"
     "base_path": BASE_PATH,
-    # EXPORT — shared destination for all plots and tables. Relative paths
+    # EXPORT - shared destination for all plots and tables. Relative paths
     # are resolved against the input directory; use an absolute path if needed.
     "output_folder": "figures",  # None or "" = directly beside results
     "save_figures": True,              # save ordinary plots / tube maps
@@ -149,7 +218,7 @@ CONFIG = {
     # ========================================================================
     # 5. UNITS AND NORMALIZATION (both modes)
     # ========================================================================
-    "dimensional": True,
+    "dimensional": False,
     # Despite the historical name, this is the LOWER-BOUNDARY density scale,
     # not the photospheric density. Hydrogen approximation: rho_* = m_p n_i,0.
     "rho_ph_kg_m3": 1.67262192595e-27 * 2.0e16,
@@ -161,8 +230,8 @@ CONFIG = {
     "expected_correlation_length_km": 50_000.0,
     "expected_wave_flux_W_m2": 300000.0,
     "reference_check_rtol": 1e-5,
-    # None = report mass flow per base cross-section (kg/m²/s).
-    # Set actual A(r_in) in m² to report mass flow in kg/s.
+    # None = report mass flow per base cross-section (kg/m^2/s).
+    # Set actual A(r_in) in m^2 to report mass flow in kg/s.
     "base_area_m2": None,
 
     # ========================================================================
@@ -187,7 +256,7 @@ CONFIG = {
     "evolution_cmap": "cividis",
 
     # ========================================================================
-    # 7. SOLAR ATMOSPHERE — reference regions on all spatial plots
+    # 7. SOLAR ATMOSPHERE - reference regions on all spatial plots
     # ========================================================================
     "show_atmosphere_regions": True,  # False = original plots, no region markings
     "atmosphere_show_labels": True,  # region names in ONE shared figure legend only
@@ -216,7 +285,7 @@ CONFIG = {
     ],
 }
 
-# VIDEO SETTINGS — ignored in pictures mode.
+# VIDEO SETTINGS - ignored in pictures mode.
 VIDEO_PLOT = {
     'dimensional': True,
     'x_coordinate': 'height',
@@ -240,7 +309,10 @@ VIDEO = {
 
 
 # ============================================================================
-# FILE FORMATS — EXACTLY AS IN output.cpp
+# Shared helpers read the active configuration selected in main().
+CONFIG = PICTURE_CONFIG
+
+# FILE FORMATS - EXACTLY AS IN output.cpp
 # ============================================================================
 COLUMNS = (
     "r_left", "r_right", "r", "width", "area", "volume",
@@ -287,17 +359,17 @@ FIELDS = {
     "T": FieldSpec("Gas temperature", r"$T$", quantity="temperature"),
     "momentum": FieldSpec("Momentum density", r"$\rho u$", "log", "momentum"),
     "energy": FieldSpec("Total energy density", r"$E$", "log", "energy_density"),
-    "w_plus": FieldSpec("Outward Alfvénic energy", r"$w_+$", "log", "energy_density"),
-    "w_minus": FieldSpec("Inward Alfvénic energy", r"$w_-$", "log", "energy_density"),
+    "w_plus": FieldSpec("Outward Alfvenic energy", r"$w_+$", "log", "energy_density"),
+    "w_minus": FieldSpec("Inward Alfvenic energy", r"$w_-$", "log", "energy_density"),
     "w_sum": FieldSpec("Total wave energy", r"$w_+ + w_-$", "log", "energy_density"),
     "wave_ratio": FieldSpec("Counter-propagating waves", r"$w_- / w_+$", "log"),
     "P_A": FieldSpec("Wave pressure", r"$P_A=(w_++w_-)/2$", "log", "pressure"),
     "p_total": FieldSpec("Thermal + wave pressure", r"$p+P_A$", "log", "pressure"),
-    "vA": FieldSpec("Alfvén velocity", r"$V_A$", quantity="velocity"),
+    "vA": FieldSpec("Alfven velocity", r"$V_A$", quantity="velocity"),
     "cs": FieldSpec("Sound speed", r"$c_s$", quantity="velocity"),
     "c_hll": FieldSpec("HLL speed estimate", r"$c_{\rm HLL}$", quantity="velocity"),
     "mach_s": FieldSpec("Sonic Mach number", r"$M_s=|u|/c_s$"),
-    "mach_a": FieldSpec("Alfvénic Mach number", r"$M_A=|u|/V_A$"),
+    "mach_a": FieldSpec("Alfvenic Mach number", r"$M_A=|u|/V_A$"),
     "entropy": FieldSpec("Entropy proxy", r"$p/\rho^\gamma$", "log", "entropy"),
     "mass_flux": FieldSpec("Mass-flow invariant", r"$A\rho u$", quantity="mass_flow"),
     "Q_diss": FieldSpec("Turbulent dissipation", r"$Q_{\rm diss}$", "log", "heating"),
@@ -1048,7 +1120,7 @@ def draw_speed_comparison(fields: list[str], snap: Snapshot, pars: dict, cfg: di
     else:
         ax.legend(handles, labels, loc="best", labelspacing=.5)
     add_header(fig,"Characteristic velocities",time_label(snap,cfg)+"; "+description(pars,[snap],cfg),pars)
-    figure_footer(fig,"Acoustic and Alfvén speeds are local diagnostics, not exact system eigenvalues.",y=.04/height)
+    figure_footer(fig,"Acoustic and Alfven speeds are local diagnostics, not exact system eigenvalues.",y=.04/height)
     return fig,"velocity_scales"
 
 
@@ -1139,7 +1211,7 @@ def draw_evolution(field: str, data: list[Snapshot], pars: dict, cfg: dict):
         note_h = .28 if cfg["show_figure_notes"] else 0.
         add_combined_legend(fig, legend, y=(note_h+.03)/height)
     add_header(fig, f"Evolution of {spec.title.lower()}", description(pars, data, cfg), pars)
-    figure_footer(fig, "Space–time visualization of 1D snapshots  •  No additional spatial dimensions")
+    figure_footer(fig, "Space-time visualization of 1D snapshots  |  No additional spatial dimensions")
     return fig, f"evolution_{field}"
 
 
@@ -1181,7 +1253,7 @@ def draw_convergence(directory: Path, pars: dict, cfg: dict):
         ax.tick_params(which="both", direction="in", top=True, right=True)
         ax.minorticks_on()
     add_header(fig, "Numerical convergence", f"{pars.get('TIME_INTEGRATOR', 'Time evolution')}; C++ solver diagnostics", pars)
-    figure_footer(fig, "Residual is the maximum normalized RHS; stiffness is CFL-step × damping rate.")
+    figure_footer(fig, "Residual is the maximum normalized RHS; stiffness is CFL-step x damping rate.")
     return fig, "solver_convergence"
 
 
@@ -1459,7 +1531,7 @@ def draw_tube_maps(s: Snapshot, fields: list[str], pars: dict, cfg: dict,
 
 
 # ============================================================================
-# SUMMARY TABLES — one source of rows for the LaTeX and image exports
+# SUMMARY TABLES - one source of rows for the LaTeX and image exports
 # ============================================================================
 @dataclass
 class SummaryTable:
@@ -1773,8 +1845,8 @@ def draw_summary_table(table: SummaryTable, s: Snapshot, cfg: dict):
                     "Density (rho)":r"Density $\rho$", "Flow speed (u)":r"Flow speed $u$",
                     "Gas pressure (p)":r"Gas pressure $p$", "Temperature (T)":r"Temperature $T$",
                     "Wave ratio (w-/w+)":r"Wave ratio $w_-/w_+$", "Area ratio (A/A_0)":r"Area ratio $A/A_0$",
-                    "Alfven speed":r"Alfvén speed $V_A$", "Sound speed":r"Sound speed $c_s$"}
-        return "—" if value=="--" else notation.get(value,value)
+                    "Alfven speed":r"Alfven speed $V_A$", "Sound speed":r"Sound speed $c_s$"}
+        return "-" if value=="--" else notation.get(value,value)
     rows=[tuple(display(x) for x in row) for row in table.rows]
     prop=FontProperties(family="STIXGeneral",size=size)
     def text_width(x):
@@ -1790,7 +1862,7 @@ def draw_summary_table(table: SummaryTable, s: Snapshot, cfg: dict):
     fig=plt.figure(figsize=(width,height))
     left=.3/width; right=1-left
     fig.text(left,1-.16/height,table.title,fontsize=size+2,weight="bold",va="top")
-    fig.text(left,1-.43/height,f"AWSoM1D — {s.filename}",fontsize=size,color=MUTED,va="top")
+    fig.text(left,1-.43/height,f"AWSoM1D - {s.filename}",fontsize=size,color=MUTED,va="top")
     ax=fig.add_axes((left,note_height/height,right-left,(len(rows)+1)*row_height/height))
     ax.set_axis_off()
     artist=ax.table(cellText=rows,colLabels=headers,cellLoc="right",colLoc="right",
@@ -1930,7 +2002,7 @@ def main_pictures() -> None:
                                       initial=initial_1d))
     if make_1d and cfg["make_turbulence_dashboard"]:
         figures.append(draw_dashboard(cfg["turbulence_fields"], selected, pars, cfg,
-                                      "Alfvénic turbulence: energy and dissipation", "turbulence_overview",
+                                      "Alfvenic turbulence: energy and dissipation", "turbulence_overview",
                                       initial=initial_1d))
     for key in (cfg["separate_fields"] if make_1d else []):
         figures.append(draw_separate(key, selected, pars, cfg, initial=initial_1d))
@@ -1984,7 +2056,7 @@ def main_pictures() -> None:
 
 def main_video():
     from matplotlib.animation import FFMpegWriter
-    cfg = dict(CONFIG, **VIDEO_PLOT)
+    cfg = CONFIG
     directory = Path(cfg['base_path'])
     if not directory.is_dir():
         raise FileNotFoundError(directory)
@@ -2110,14 +2182,122 @@ def main_video():
 
 
 
+def main_compare():
+    if any(len(items) != 2 for items in (DATA_FILES, LABELS, RUN_OVERRIDES)):
+        raise ValueError("Provide two filenames, two labels and two override dictionaries.")
+    cfg = CONFIG
+    setup_style(cfg["style"])
+    runs = []
+    for path, filename, label, overrides in zip(
+            [FIRST_PATH, SECOND_PATH], DATA_FILES, LABELS, RUN_OVERRIDES):
+        local = dict(cfg, **overrides)
+        directory, data = collect_snapshots(Path(path), filename)
+        pars = read_parameters(directory)
+        pars["_dissipation_model"] = local["dissipation_model"]
+        snap = nearest_snapshot(data, "last")
+        runs.append((snap, pars, local, label, directory))
+        print(f"[INFO] {label}: {directory}; {len(snap['r'])} cells; {time_label(snap, local)}")
+    if not all(r[2]["dimensional"] == cfg["dimensional"] for r in runs):
+        raise ValueError("Both runs must use the same display unit mode")
+    if all(np.isfinite(r[0].time) for r in runs) and not np.isclose(runs[0][0].time, runs[1][0].time):
+        warnings.warn("The selected solutions have different simulation times.")
+    def plot_group(fields, stem, difference=False):
+        if not fields: return
+        ncol = min(2, len(fields)); nrow = math.ceil(len(fields)/ncol)
+        w,h = cfg["panel_size"]
+        fig, axes = plt.subplots(nrow,ncol,figsize=(w*ncol,h*nrow+1.2),squeeze=False)
+        for j, field in enumerate(fields):
+            ax = axes.flat[j]
+            scale = scale_for(field,cfg)
+            units = []
+            profiles = []
+            for i,(snap,pars,local,label,directory) in enumerate(runs):
+                x,xlabel = x_axis(snap,cfg)
+                factor,ylabel = field_units(field,pars,local)
+                units.append(ylabel)
+                y = field_values(snap,field,pars)*factor
+                profiles.append((x, y.copy()))
+                if difference:
+                    continue
+                y = np.where(np.isfinite(y) & ((y>0) if scale=="log" else True),y,np.nan)
+                color = TIME_COLORS[i] if cfg["style"]=="color" else "black"
+                ax.plot(x,y,color=color,ls=["-","--"][i],lw=cfg["line_width"],label=label)
+                if cfg["show_initial_profiles"] and (directory/"initial_conditions.txt").is_file():
+                    initial=read_text(directory/"initial_conditions.txt")
+                    xi,_=x_axis(initial,cfg)
+                    yi=field_values(initial,field,pars)*factor
+                    if scale=="log": yi=np.where(yi>0,yi,np.nan)
+                    ax.plot(xi,yi,color=color,ls=[":","-."][i],alpha=.45,lw=1,label=label+" (initial)")
+            if units[0]!=units[1]: raise ValueError(f"Incompatible units for {field}")
+            if difference:
+                x1, y1 = profiles[0]
+                x2, y2 = profiles[1]
+                # Compare on the first grid, only inside the common interval.
+                mask = (x1 >= x2[0]) & (x1 <= x2[-1])
+                x = x1[mask]
+                if not len(x):
+                    raise ValueError(f"No common grid points for {field}")
+                a = y1[mask]
+                b = y2 if np.array_equal(x1, x2) else np.interp(x, x2, y2)
+                delta = b - a
+                mode = cfg["difference_mode"]
+                ylabel = r"$\Delta$ " + units[0]
+                if mode == "absolute":
+                    delta = np.abs(delta)
+                    ylabel = r"$|\Delta|$ " + units[0]
+                elif mode == "relative_percent":
+                    delta = np.divide(100 * delta, np.abs(a),
+                                      out=np.full_like(delta, np.nan), where=a != 0)
+                    ylabel = r"$\Delta$ [%]"
+                elif mode != "signed":
+                    raise ValueError(f"Unknown difference_mode: {mode}")
+                if not np.isfinite(delta).any():
+                    warnings.warn(f"No defined differences for {field}")
+                    ax.text(.5, .5, "No defined differences", transform=ax.transAxes, ha="center")
+                ax.plot(x, delta, marker="." if np.isfinite(delta).sum() == 1 else None, color=TIME_COLORS[0] if cfg["style"] == "color" else "black",
+                        lw=cfg["line_width"], label=f"{LABELS[1]} - {LABELS[0]} ({mode.replace('_', ' ')})")
+                ax.axhline(0, color="gray", ls=":", lw=1)
+                scale = "linear"
+                ax.set_ylabel(ylabel)
+            else:
+                ax.set_ylabel(units[0])
+            panel_title(ax,FIELDS[field].title,j,cfg)
+            if not difference and cfg["annotate_mach_one"] and field in {"mach_s","mach_a"}: ax.axhline(1,color="gray",ls=":")
+            prettify_axes(ax,cfg,yscale=scale,xlabel=xlabel)
+            draw_atmosphere_regions(ax,cfg,coordinate=cfg["x_coordinate"])
+        for ax in list(axes.flat)[len(fields):]: ax.set_visible(False)
+        handles,labels=axes.flat[0].get_legend_handles_labels()
+        legend=combined_legend_spec(fig,cfg,handles,labels)
+        fig.tight_layout(rect=(0,(legend[3]+.15)/fig.get_figheight(),1,.93))
+        add_combined_legend(fig,legend,y=.01)
+        if cfg["show_figure_header"]: fig.suptitle("Solar wind: solution difference" if difference else "Solar wind: solution comparison")
+        export_if_requested(fig,stem,runs[0][4],cfg)
+        if not cfg["show_figures"]:
+            plt.close(fig)
+        if not difference and cfg["make_difference_plots"]:
+            plot_group(fields, stem + "_difference", difference=True)
+    if cfg["make_dashboard"]: plot_group(cfg["dashboard_fields"],"comparison_overview")
+    if cfg["make_turbulence_dashboard"]: plot_group(cfg["turbulence_fields"],"comparison_turbulence")
+    for field in cfg["separate_fields"]: plot_group([field],"comparison_"+field)
+    if cfg["make_speed_comparison"]: plot_group(cfg["speed_fields"],"comparison_speeds")
+    if cfg["show_figures"]: plt.show()
+    else: plt.close("all")
+
+
 def main():
+    global CONFIG
     mode = MODE.strip().upper()
-    if mode == "КАРТИНКИ":
+    if mode == "PICTURES":
+        CONFIG = PICTURE_CONFIG
         main_pictures()
-    elif mode == "ВИДЕО":
+    elif mode == "VIDEO":
+        CONFIG = dict(PICTURE_CONFIG, **VIDEO_PLOT)
         main_video()
+    elif mode in {"COMPARE", "COMPARISON"}:
+        CONFIG = COMPARE_CONFIG
+        main_compare()
     else:
-        raise ValueError('MODE must be "КАРТИНКИ" or "ВИДЕО"')
+        raise ValueError("Select PICTURES, VIDEO or COMPARE.")
 
 
 if __name__ == "__main__":
