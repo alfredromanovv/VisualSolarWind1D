@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-VisualSolarWind.py - 1D profiles and 2D flux-tube maps for AWSoM1D.
+VisualSolarWind_multi.py - 1D profiles and 2D flux-tube maps for AWSoM1D.
 
 For pictures and comparison:
     pip install numpy matplotlib
@@ -23,16 +23,55 @@ The script never solves the equations. 1D profiles use actual cell centres;
 be reconstructed from the geometry parameters or interpolated from saved areas.
 """
 from __future__ import annotations
+from pathlib import Path
 
 # MAIN SWITCH: choose exactly one mode.
-MODE = "PICTURES"  # PICTURES, VIDEO, or COMPARE
+MODE = "COMPARE_MULTI"  # PICTURES, VIDEO, COMPARE (два решения), COMPARE_MULTI
+
+# COMPARE_MULTI. Вставьте сколько угодно путей, каждый с новой строки.
+# Папка означает results.txt внутри неё. Можно указать конкретный файл.
+# Относительные пути здесь отсчитываются от папки скрипта.
+# Для своей подписи вместо пути напишите пару (путь, "подпись").
+# Рядом с каждым профилем нужен parameters.txt соответствующего расчёта.
+# Два примера ниже относятся к рабочей папке с этой программой.
+MULTI_PATHS = [
+    #(r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_10\omega_0_1", "D = 10, omega = 0.1"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_20\omega_0_01", "D = 20, omega = 0.01"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_40\omega_0_01", "D = 40, omega = 0.01"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_100\omega_0_01", "D = 100, omega = 0.01"),
+    # r"D:\Results\run3\results.txt",
+    # (r"D:\Results\run4\results_10", "Run 4, t = 10"),
+]
+
+# Одна величина = один рисунок со всеми решениями. Порядок произвольный.
+# u — скорость потока, vA — альфвеновская скорость, cs — скорость звука.
+# Также доступны c_hll, u_plus_va, u_minus_va, rho, T, p, mach_s, mach_a,
+# w_plus, w_minus, Q_diss, mass_flux и остальные ключи словаря FIELDS.
+MULTI_FIELDS = ["u", "vA", "cs", "T", "rho"]
+# Либо передайте свои пути и величины при запуске из терминала, например:
+# python VisualSolarWind_multi.py run1 run2 run3/results_10 --fields u vA cs T
+
+# Ось X для профилей, сравнения и видео. Границы в единицах R☉.
+# "height" — высота над поверхностью (r - 1), "r" — радиус от центра.
+# Например, для радиуса от 1 до 5 задайте "r", 1 и 5.
+# None оставляет соответствующую границу автоматической.
+# При логарифмической шкале заданные границы должны быть больше нуля.
+X_COORDINATE = "height"
+X_MIN = None
+X_MAX = None
+X_LIMITS = None if X_MIN is None and X_MAX is None else (X_MIN, X_MAX)
+
+# Для карт трубки ось задаётся отдельно (по умолчанию радиус).
+TUBE_X_MIN = None
+TUBE_X_MAX = None
+TUBE_X_LIMITS = None if TUBE_X_MIN is None and TUBE_X_MAX is None else (TUBE_X_MIN, TUBE_X_MAX)
 
 # PICTURES and VIDEO use this directory.
-BASE_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\22.12\Analyze\D_20_omega_change\run57"
+BASE_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\omega_0_1"
 
 # COMPARE uses independent paths. Paths may also point to individual files.
-FIRST_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\18.12\run37"
-SECOND_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\18.12\run39"
+FIRST_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\22.12\Analyze\B_0_7\D_10_omega_change\run65-omega-0-01"
+SECOND_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\22.12\Analyze\B_0_7\D_20_omega_change\run68_omega_0_1"
 LABELS = ["Solution HLL", "Solution HLLC"]
 DATA_FILES = ["results.txt", "results.txt"]
 # Independent physical normalization for each run.
@@ -61,9 +100,9 @@ COMPARE_CONFIG = {
     'separate_fields': [],
     'make_speed_comparison': True,
     'speed_fields': ['u', 'vA', 'cs'],
-    'x_coordinate': 'height',
+    'x_coordinate': X_COORDINATE,
     'x_scale': 'log',
-    'x_limits': None,
+    'x_limits': X_LIMITS,
     'y_scale_overrides': {},
     'annotate_mach_one': True,
     'dissipation_model': 'area_sqrt',
@@ -98,8 +137,21 @@ COMPARE_CONFIG = {
     'atmosphere_regions_km': [('Photosphere', 0.0, 500.0, '#E9B949'), ('Chromosphere', 500.0, 2000.0, '#E17C46'), ('Transition region', 2000.0, 2500.0, '#20A18D'), ('Lower corona', 2500.0, 69570.0, '#6B9DD1'), ('Middle corona', 69570.0, 695700.0, '#507CB5'), ('Outer corona', 695700.0, None, '#365A91')],
 }
 
+# Параметры COMPARE_MULTI. Оси и оформление наследуются из COMPARE_CONFIG.
+# Списки графиков и разности из парного COMPARE здесь не используются.
+MULTI_CONFIG = {
+    **COMPARE_CONFIG,
+    "output_folder": "figures/comparison_multi",  # относительно первой папки
+    "save_figures": True,
+    "save_formats": ["pdf"],  # например, ["pdf", "png"]
+    "show_figures": True,
+    "dimensional": False,     # True — скорости в км/с, расстояния в км
+    "style": "color",
+    "figure_size": (8.4, 4.4),  # размер без легенды, в дюймах
+    "atmosphere_alpha": 0.13,
+}
+
 from dataclasses import dataclass
-from pathlib import Path
 import math
 import struct
 import warnings
@@ -165,7 +217,7 @@ PICTURE_CONFIG = {
     "tube_columns": 2,
     "tube_x_coordinate": "r",  # "r" or "height"
     "tube_x_scale": "linear",  # "linear", "log", or "symlog" (includes h=0)
-    "tube_x_limits": None,  # model units, e.g. (1, 5) for r or (0, 4) for height
+    "tube_x_limits": TUBE_X_LIMITS,  # model units, e.g. (1, 5) for r or (0, 4) for height
     "tube_symlog_linthresh": 0.001,  # model units; used only for symlog
     "tube_geometry": "auto",  # "auto" = parameters checked vs saved area;
                               # "file" = reconstruct only from saved area;
@@ -198,9 +250,9 @@ PICTURE_CONFIG = {
     "make_speed_comparison": True,
     "speed_fields": ["u", "vA", "cs"],
     "speed_time": "last",  # "first", "last", or numeric time
-    "x_coordinate": "height",  # "r" or "height"
+    "x_coordinate": X_COORDINATE,  # "r" or "height"
     "x_scale": "log",  # "linear" or "log"
-    "x_limits": None,
+    "x_limits": X_LIMITS,
     "y_scale_overrides": {},
     "annotate_mach_one": True,
 
@@ -288,9 +340,9 @@ PICTURE_CONFIG = {
 # VIDEO SETTINGS - ignored in pictures mode.
 VIDEO_PLOT = {
     'dimensional': True,
-    'x_coordinate': 'height',
+    'x_coordinate': X_COORDINATE,
     'x_scale': 'log',
-    'x_limits': None,  # model units, as in the original visualizer
+    'x_limits': X_LIMITS,  # model units, as in the original visualizer
     'show_initial_profiles': True,
     'style': 'color',
     'dashboard_fields': ['rho', 'u', 'T', 'p', 'vA', 'mach_s'],
@@ -2284,7 +2336,135 @@ def main_compare():
     else: plt.close("all")
 
 
-def main():
+def load_multi_runs(paths, cfg, root):
+    """Keep the original grid and the local parameters of every input file."""
+    if isinstance(paths, (str, Path)) or not paths:
+        raise ValueError("MULTI_PATHS должен содержать список путей к расчётам.")
+    runs = []
+    labels = set()
+    for i, item in enumerate(paths, 1):
+        label = None
+        if isinstance(item, (list, tuple)):
+            if len(item) != 2:
+                raise ValueError(f"MULTI_PATHS[{i-1}]: ожидается пара (путь, подпись).")
+            item, label = item
+        if not isinstance(item, (str, Path)) or not str(item).strip():
+            raise ValueError(f"MULTI_PATHS[{i-1}]: укажите непустой путь.")
+        path = root / Path(item).expanduser()
+        if path.is_dir():
+            path = path / "results.txt"
+        if not path.is_file():
+            raise FileNotFoundError(f"MULTI_PATHS[{i-1}]: файл не найден: {path}")
+        directory, data = collect_snapshots(path, None)
+        snap = data[0]  # An explicit file always contains a single profile.
+        pars = read_parameters(directory)
+        pars["_dissipation_model"] = cfg["dissipation_model"]
+        if not label:
+            folder = directory.resolve().name
+            label = folder if path.name == "results.txt" else f"{folder} / {path.name}"
+        base = str(label).strip() or f"Run {i}"
+        if base.startswith("_"):  # Matplotlib excludes such labels from legends.
+            base = f"{i}. {base}"
+        label = base
+        suffix = 2
+        while label in labels:
+            label = f"{base} ({suffix})"
+            suffix += 1
+        labels.add(label)
+        runs.append((snap, pars, label, directory))
+        print(f"[{i}] {label}: {path} | {len(snap['r'])} cells | {time_label(snap, cfg)}")
+    times = [s.time for s, *_ in runs if np.isfinite(s.time)]
+    if times and not np.allclose(times, times[0]):
+        warnings.warn("Профили соответствуют разным моментам времени. См. список файлов выше.")
+    return runs
+
+
+def multi_legend(fig, ax, cfg):
+    """Fit the legend below the axes without shrinking the plot for large lists."""
+    handles, labels = ax.get_legend_handles_labels()
+    regions, names = atmosphere_legend_entries(fig, cfg)
+    handles.extend(regions)
+    labels.extend(names)
+    width, height = fig.get_size_inches()
+    columns = min(len(labels), max(1, int(cfg["atmosphere_legend_columns"])))
+    while True:
+        legend = fig.legend(handles, labels, loc="lower center", ncol=columns,
+                            borderaxespad=0.5, columnspacing=1.5, handletextpad=0.6)
+        bounds = legend.get_window_extent().transformed(fig.dpi_scale_trans.inverted())
+        if bounds.width <= width - .3 or columns == 1:
+            break
+        legend.remove()
+        columns -= 1
+    bottom = bounds.height + .22
+    fig.set_size_inches(max(width, bounds.width + .3), height + bottom)
+    fig.tight_layout(rect=(0, bottom / fig.get_figheight(), 1, 1))
+
+
+def main_compare_multi(paths, fields, root):
+    cfg = CONFIG
+    if isinstance(fields, str):
+        fields = [fields]
+    if not fields:
+        raise ValueError("Выберите хотя бы одну величину в MULTI_FIELDS.")
+    fields = list(dict.fromkeys(fields))
+    for field in fields:
+        if field not in FIELDS:
+            raise ValueError(f"Неизвестная величина {field!r}. Доступны: {', '.join(FIELDS)}")
+    setup_style(cfg["style"])
+    runs = load_multi_runs(paths, cfg, root)
+    colors = plt.get_cmap("tab10").colors
+    styles = []
+    for i in range(len(runs)):
+        style = curve_style(i, len(runs), cfg)
+        if cfg["style"] == "color":
+            style["color"] = colors[i % len(colors)]
+            if i >= len(colors):
+                style["linestyle"] = LINE_STYLES[(i + i // len(colors)) % len(LINE_STYLES)]
+        else:
+            style["color"] = "black"
+        styles.append(style)
+
+    for field in fields:
+        scale = scale_for(field, cfg)
+        fig, ax = plt.subplots(figsize=cfg["figure_size"])
+        try:
+            any_valid = False
+            for (snap, pars, label, _), style in zip(runs, styles):
+                x, xlabel = x_axis(snap, cfg)
+                factor, ylabel = field_units(field, pars, cfg)
+                y = field_values(snap, field, pars) * factor
+                valid = np.isfinite(y)
+                if scale == "log":
+                    valid &= y > 0
+                if not valid.any():
+                    warnings.warn(f"{label}: нет значений {field} для шкалы {scale}.")
+                    continue
+                any_valid = True
+                ax.plot(x, np.where(valid, y, np.nan), label=label, zorder=4, **style)
+            if not any_valid:
+                warnings.warn(f"График {field} пропущен: нет данных для отображения.")
+                plt.close(fig)
+                continue
+            if cfg["annotate_mach_one"] and field in {"mach_s", "mach_a"}:
+                ax.axhline(1, color="gray", ls=":", lw=1)
+            ax.set_ylabel(ylabel, labelpad=7)
+            panel_title(ax, FIELDS[field].title, cfg=cfg)
+            if cfg["show_atmosphere_regions"]:
+                ax.margins(y=.05 + cfg["atmosphere_strip_fraction"])
+            prettify_axes(ax, cfg, yscale=scale, xlabel=xlabel)
+            draw_atmosphere_regions(ax, cfg, coordinate=cfg["x_coordinate"])
+            multi_legend(fig, ax, cfg)
+            export_if_requested(fig, "multi_" + field, runs[0][3], cfg)
+        except Exception:
+            plt.close(fig)
+            raise
+        if not cfg["show_figures"]:
+            plt.close(fig)
+    if cfg["show_figures"]:
+        plt.show()
+
+
+def main(argv=None):
     global CONFIG
     mode = MODE.strip().upper()
     if mode == "PICTURES":
@@ -2296,9 +2476,29 @@ def main():
     elif mode in {"COMPARE", "COMPARISON"}:
         CONFIG = COMPARE_CONFIG
         main_compare()
+    elif mode in {"COMPARE_MULTI", "COMPARE2"}:
+        CONFIG = MULTI_CONFIG.copy()
+        paths = MULTI_PATHS
+        fields = MULTI_FIELDS
+        root = Path(__file__).resolve().parent
+        if argv:
+            import argparse
+            parser = argparse.ArgumentParser(description="Сравнение профилей AWSoM1D")
+            parser.add_argument("paths", nargs="*", help="Папки расчётов или файлы профилей")
+            parser.add_argument("--fields", nargs="+", choices=list(FIELDS), help="Величины для сравнения")
+            parser.add_argument("--no-show", action="store_true", help="Сохранить без показа окон")
+            args = parser.parse_args(argv)
+            if args.paths:
+                paths = args.paths
+                root = Path.cwd()
+            fields = args.fields or fields
+            if args.no_show:
+                CONFIG.update(show_figures=False, save_figures=True)
+        main_compare_multi(paths, fields, root)
     else:
-        raise ValueError("Select PICTURES, VIDEO or COMPARE.")
+        raise ValueError("Select PICTURES, VIDEO, COMPARE or COMPARE_MULTI.")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(sys.argv[1:])
