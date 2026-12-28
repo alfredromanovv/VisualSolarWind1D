@@ -26,7 +26,7 @@ from __future__ import annotations
 from pathlib import Path
 
 # MAIN SWITCH: choose exactly one mode.
-MODE = "COMPARE_MULTI"  # PICTURES, VIDEO, COMPARE (два решения), COMPARE_MULTI
+MODE = "COMPARE"  # PICTURES, VIDEO, COMPARE (два решения), COMPARE_MULTI
 
 # COMPARE_MULTI. Вставьте сколько угодно путей, каждый с новой строки.
 # Папка означает results.txt внутри неё. Можно указать конкретный файл.
@@ -36,9 +36,28 @@ MODE = "COMPARE_MULTI"  # PICTURES, VIDEO, COMPARE (два решения), COMP
 # Два примера ниже относятся к рабочей папке с этой программой.
 MULTI_PATHS = [
     #(r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_10\omega_0_1", "D = 10, omega = 0.1"),
-    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_20\omega_0_01", "D = 20, omega = 0.01"),
-    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_40\omega_0_01", "D = 40, omega = 0.01"),
-    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_100\omega_0_01", "D = 100, omega = 0.01"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_20\omega_0_1", "D = 20, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_40\omega_0_1", "D = 40, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_100\omega_0_1", "D = 100, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_200\omega_0_1", "D = 200, omega = 0.1"),
+    #(r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\Analyze\B_1_4\D_1000\omega_0_01", "D = 1000, omega = 0.01"),
+
+    #(r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run1", "D = 10, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run2", "D = 20, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run3", "D = 50, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run4", "D = 60, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run5", "D = 70, omega = 0.1"),
+    # (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run7", "D = 75, omega = 0.1"),
+    #(r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run6", "D = 80, omega = 0.1"),
+
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run8", "D = 71, omega = 0.1"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run9", "D = 73, omega = 0.1"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run13", "D = 73.125, omega = 0.1"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run12", "D = 73.25, omega = 0.1"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run11", "D = 73.5, omega = 0.1"),
+    (r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\25.12\Analyze_B_1_4\run10", "D = 74, omega = 0.1"),
+
+
     # r"D:\Results\run3\results.txt",
     # (r"D:\Results\run4\results_10", "Run 4, t = 10"),
 ]
@@ -67,12 +86,12 @@ TUBE_X_MAX = None
 TUBE_X_LIMITS = None if TUBE_X_MIN is None and TUBE_X_MAX is None else (TUBE_X_MIN, TUBE_X_MAX)
 
 # PICTURES and VIDEO use this directory.
-BASE_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\23.12\omega_0_1"
+BASE_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\28.12\run29"
 
 # COMPARE uses independent paths. Paths may also point to individual files.
-FIRST_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\22.12\Analyze\B_0_7\D_10_omega_change\run65-omega-0-01"
-SECOND_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\22.12\Analyze\B_0_7\D_20_omega_change\run68_omega_0_1"
-LABELS = ["Solution HLL", "Solution HLLC"]
+FIRST_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\28.12\run32"
+SECOND_PATH = r"D:\Yandex.Disk\Results\AWSoM1D-cloud\SSH\28.12\run36"
+LABELS = ["Solution one D", "Solution D changes"]
 DATA_FILES = ["results.txt", "results.txt"]
 # Independent physical normalization for each run.
 RUN_OVERRIDES = [{}, {}]
@@ -449,6 +468,17 @@ LINE_MARKERS = [None, "o", "s", "^", "D", "v", "P", "x", "+"]
 INITIAL_LABEL = "Initial profile"
 
 
+def dissipation_D(r, pars: dict):
+    """Old files: constant D. New files: smooth transition from D_1 to D_2."""
+    if "D_1" not in pars:
+        return float(pars["D"])
+    d1, d2 = pars["D_1"], pars["D_2"]
+    if d1 == d2:
+        return d1
+    x = (np.asarray(r, dtype=float) - pars["D_R0"]) / pars["D_DELTA_R"]
+    return d1 + (d2 - d1) * (0.5 + 0.5 * np.tanh(x))
+
+
 def read_parameters(directory: Path) -> dict:
     # Fallback is opt-in and corresponds to the user's current reference case.
     defaults = {"GAMMA": 5.0 / 3.0, "THETA": 0.003632146086,
@@ -471,6 +501,18 @@ def read_parameters(directory: Path) -> dict:
             pars[key] = float(val)
         except ValueError:
             pars[key] = val
+    if "D_1" in pars or "D_2" in pars:
+        for key in ("D_1", "D_2", "D_R0", "D_DELTA_R"):
+            if key not in pars:
+                raise ValueError(f"{path}: missing {key} for radial dissipation")
+            value = float(pars[key])
+            if (not math.isfinite(value) or (key in {"D_1", "D_2"} and value < 0)
+                    or (key == "D_DELTA_R" and value <= 0)):
+                raise ValueError(f"{path}: invalid {key} = {value}")
+            pars[key] = value
+        # Keep a scalar base value for the original normalization and checks.
+        pars["D"] = float(dissipation_D(float(pars.get("R_MIN", 1.0)), pars))
+        missing.discard("D")
     if missing:
         msg = "Missing coefficients in parameters.txt: " + ", ".join(sorted(missing))
         if CONFIG["require_run_parameters"]:
@@ -643,7 +685,7 @@ def field_values(s: Snapshot, field: str, pars: dict) -> np.ndarray:
         return c[field]
     rho, u, p = c["rho"], c["u"], c["p"]
     wp, wm, r = c["w_plus"], c["w_minus"], c["r"]
-    g, b, d = (float(pars[k]) for k in ("GAMMA", "B", "D"))
+    g, b = (float(pars[k]) for k in ("GAMMA", "B"))
     area = c["area"]
     va = abs(b) / (area * np.sqrt(rho))  # magnetic flux conservation: B_r = B/A
     cs = np.sqrt(g * p / rho)
@@ -666,7 +708,8 @@ def field_values(s: Snapshot, field: str, pars: dict) -> np.ndarray:
     if field == "u_plus_va": return u + va
     if field == "u_minus_va": return u - va
     if field in {"gamma_plus", "gamma_minus", "Q_diss"}:
-        # LaTeX closure: Gamma_pm = D sqrt(w_mp/(A rho)).
+        # LaTeX closure: Gamma_pm = D(r) sqrt(w_mp/(A rho)).
+        d = dissipation_D(r, pars)
         # Legacy stencil is optional; the C++ implementation is not inferred.
         # Reflection exchanges w+ <-> w- but does not directly heat the gas.
         model = pars.get("_dissipation_model", "area_sqrt")
@@ -1677,6 +1720,15 @@ def run_summary_table(s: Snapshot, pars: dict, cfg: dict) -> SummaryTable:
     ]
     defaults = pars.get("_defaulted_keys", set())
     for key, label, units in groups:
+        if key == "D" and "D_1" in pars:
+            rows.extend([
+                ("D_1 (inner)", fmt(pars["D_1"]), ""),
+                ("D_2 (outer)", fmt(pars["D_2"]), ""),
+                ("D_R0 (transition centre)", fmt(pars["D_R0"]), "R_sun"),
+                ("D_DELTA_R (transition width)", fmt(pars["D_DELTA_R"]), "R_sun"),
+                ("D at base", fmt(pars["D"]), ""),
+            ])
+            continue
         rows.append((label, fmt(pars.get(key)), (units + " (fallback)").strip() if key in defaults else units))
     rows.append(("Dissipation diagnostic", str(cfg["dissipation_model"]), "visualizer"))
     if cfg["table_units"] in {"physical", "both"}:
@@ -1977,7 +2029,10 @@ def print_physical_diagnostics(data: list[Snapshot], initial: Snapshot | None,
     print(f"p_* = {p0:.8g} Pa; Q_* = {p0/T_STAR_S:.8g} W/m^3")
     print(f"B_0 = {field0:.8g} G; VA_0 = {va0:.8g} km/s")
     print(f"L_perp,0 = {l0:.8g} km; S_A,0 = {flux0:.8g} W/m^2 (plasma frame)")
-    print(f"D = {d:.10g}; OMEGA_0 = {omega:.10g}; delta_v+ = {U_STAR_M_S/1000*math.sqrt(omega):.8g} km/s")
+    if "D_1" in pars:
+        print(f"D_1 = {pars['D_1']:.10g}; D_2 = {pars['D_2']:.10g}; "
+              f"D_R0 = {pars['D_R0']:.10g}; D_DELTA_R = {pars['D_DELTA_R']:.10g}")
+    print(f"{'D at base' if 'D_1' in pars else 'D'} = {d:.10g}; OMEGA_0 = {omega:.10g}; delta_v+ = {U_STAR_M_S/1000*math.sqrt(omega):.8g} km/s")
     print(f"Dissipation diagnostic = {pars['_dissipation_model']}")
     for key, actual in (("expected_base_field_G", field0),
                         ("expected_base_temperature_K", temp0),
